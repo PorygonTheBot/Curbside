@@ -214,6 +214,8 @@ void bench(V p, V f) {
     blob(Y * .114f, 2, .7f);
 }
 
+vector<PointLight> streetLights;
+
 void lamp(V p, V dir, bool light) {
     solid(p, .31f, .31f, 9);
     Frame local(facing(p, dir));
@@ -221,6 +223,7 @@ void lamp(V p, V dir, bool light) {
     taper(Y * .1f, Y * .63f, .19f, .13f, c, 10, STEEL);
     taper(Y * .6f, Y * 6.86f, .104f, .061f, c, 9, STEEL);
     float w = light ? 4.21f : 2.25f;
+    if (light) streetLights.push_back({p + unit(dir) * w + Y * 6.95f, 13.5f});
     tube(Y * 6.7f, {w, 7.11f, 0}, .066f, c, 8);
     tube(Y * 5.9f, {1.26f, 6.88f, 0}, .046f, c, 6);
     orb({w, 7.06f, 0}, {.59f, .156f, .26f}, c);

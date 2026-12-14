@@ -7,6 +7,7 @@
 #include "render/street_view.h"
 #include "world/subway.h"
 #include "vehicles/car_model.h"
+#include "world/props.h"
 #include "world/skyline.h"
 
 namespace {
@@ -228,6 +229,32 @@ void Renderer::render(Camera cam, const Pose& pose, int w, int h, float shift, f
         uniform("lightVP", sunVP);
         uniform("motionVP", localVP);
         uniform("reflectVP", reflectVP);
+        // Nearest street lamps, as point lights (#17).
+        float lampData[32] = {};
+        int lampCount = 0;
+        float lampDist[8];
+        for (int i = 0; i < 8; i++) lampDist[i] = 1e9f;
+        for (const auto& l : streetLights) {
+            float d = len((l.p - pose.p).flat());
+            for (int i = 0; i < 8; i++)
+                if (d < lampDist[i]) {
+                    for (int k = 7; k > i; k--) lampDist[k] = lampDist[k - 1];
+                    for (int k = 7; k > i; k--)
+                        for (int c = 0; c < 4; c++) lampData[k * 4 + c] = lampData[(k - 1) * 4 + c];
+                    lampDist[i] = d;
+                    lampData[i * 4 + 0] = l.p.x;
+                    lampData[i * 4 + 1] = l.p.y;
+                    lampData[i * 4 + 2] = l.p.z;
+                    lampData[i * 4 + 3] = l.radius;
+                    lampCount = min(8, lampCount + 1);
+                    break;
+                }
+        }
+        glUniform1i(loc("lampCount"), lampCount);
+        if (lampCount) glUniform4fv(loc("lampPos"), lampCount, lampData);
+        uniform("carPos", pose.p);
+        uniform("carDir", forward(pose.yaw));
+        uniform("carAmt", (pose.travel == DRIVER || pose.travel == MOTO) ? 1.f : 0.f);
         bindTex("noiseTex", 0, noise);
         bindTex("lightTex", 1, sunlight.depth);
         bindTex("motionTex", 2, local.depth);
