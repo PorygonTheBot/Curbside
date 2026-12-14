@@ -22,7 +22,12 @@ inline const Silhouette silhouettes[] = {{0xffaf16, .96f, 1.48f, -1.58f, 1.19f, 
                                   {0xeae1c9, 1.04f, 1.99f, -2.18f, 1.46f, -2.12f, .87f, .847f},
                                   {0xec261a, .878f, 1.303f, -1.76f, 1.22f, -.935f, .422f, .687f},
                                   {0x17766b, .959f, 1.57f, -2.08f, 1.22f, -1.86f, .62f, .766f},
-                                  {0x162a44, .958f, 1.462f, -1.58f, 1.16f, -1.05f, .63f, .73f}};
+                                  {0x162a44, .958f, 1.462f, -1.58f, 1.16f, -1.05f, .63f, .73f},
+                                  {0xf3f1ea, 1.04f, 2.08f, -2.18f, 1.42f, -2.12f, .87f, .858f}};
+
+inline const Silhouette& silhouetteOf(int kind) {
+    return silhouettes[shellIndex(kind)];
+}
 
 // Keep vehicle parts in local coordinates on the GPU. An instance is just
 // four vec3s, including the moving hub or suspension transform. All three

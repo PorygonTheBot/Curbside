@@ -110,7 +110,8 @@ struct Street {
     void snapshot(Pose& p) const;
     int nearest(V p, bool motoOnly = false) const;
     void driverOut(const Vehicle& car);
-    static void knockDown(Civilian& w, V impulse);
+    // A serious knockdown leaves the casualty down for the ambulance crew.
+    static void knockDown(Civilian& w, V impulse, bool serious = false);
     void pedestrians();
     // End a pursuit on the street where it finished. Pick a nearby lane and
     // merge when there is room, so patrols do not accumulate as roadblocks.
@@ -127,4 +128,42 @@ struct Street {
     float checkTraffic = 0;
     void anticipateTurns();
     void traffic(const Pose& player);
+
+    // Emergency medical service. A fixed fleet of four ambulances, two
+    // stretchers each, answers serious casualties near the player. Crews hold
+    // back from recent gunfire, carry the injured aboard, run them to the
+    // nearest hospital off screen and come back for anyone still down.
+    struct Ems {
+        static constexpr int units = 4, seats = 2;
+        enum Phase { READY, RESPONDING, HOLDING, LOADING, DEPARTING, HOSPITAL };
+        struct Unit {
+            Phase phase = READY;
+            int car = -1, target = -1, aboard = 0;
+            int patients[seats] = {-1, -1};
+            float clock = 0, timer = 0, blocked = 0, walk = 0, stride = 0;
+            float dodge = 0, dodgeWait = 0, dodgeSide = 1;
+            bool crewOut = false;
+            V rear, corner, body, hold, stretcher, heading = X;
+            Bones rest{};
+        };
+        std::array<Unit, units> unit;
+        V shotAt;
+        float sinceShot = 1e9f, dispatch = 0;
+        string news, hospital;
+        bool active(int u) const { return unit[u].phase != READY && unit[u].phase != HOSPITAL; }
+    } ems;
+    void gunshot(V p) {
+        ems.shotAt = p;
+        ems.sinceShot = 0;
+    }
+    bool underFire(V p) const;
+    // Retire a casualty or a delivered patient: a fresh commuter takes their
+    // sidewalk out of view, otherwise the slot is parked for reuse.
+    void discharge(Civilian& w, V player);
+    bool stagingPoint(V target, V player, V look, float lo, float hi, V& at, float& yaw) const;
+    int ambulanceCar(int u, V at, float yaw);
+    float driveUnit(Vehicle& c, Ems::Unit& u, V goal, float stopAt, float cruise, V player, int ignore);
+    void startLoading(int u, int patient);
+    void nextPatient(int u, V player);
+    void emergency(V player, V look);
 };

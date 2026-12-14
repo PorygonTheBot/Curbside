@@ -180,7 +180,7 @@ void Street::streamCity(V p) {
             int id = slots[k];
             if (id >= 0 && foot) {
                 const auto& w = people[id];
-                if (w.fall > 0 || w.aggro > 0 || w.escapeTime > 0 || len(p - w.p) < 116.f) continue;
+                if (w.fall > 0 || w.injured || w.aggro > 0 || w.escapeTime > 0 || len(p - w.p) < 116.f) continue;
             } else if (id >= 0) {
                 const auto& c = cars[id];
                 if (id == controlled || c.chasing || len(p - c.p) < 217.f) continue;
@@ -364,6 +364,7 @@ void Street::start() {
     walkers.links.clear();
     people.reserve(430);
     city = StreetLife{};
+    ems = Ems{};
     forecast.clear();
     checkTraffic = 0;
     parked({-3.43f, 0, 28.37f}, -X, COUPE);
@@ -549,7 +550,8 @@ void Street::snapshot(Pose& p) const {
         p.scene.push_back({c.p,
                            c.yaw,
                            c.wheel,
-                           c.chasing                          ? 2.f
+                           c.chasing || (c.medic >= 0 && c.medic < Ems::units && ems.active(c.medic))
+                                                              ? 2.f
                            : (c.brake > 0 || c.stopLight > 0) ? -1.f
                                                               : 0.f,
                            c.kind,
@@ -578,13 +580,27 @@ void Street::snapshot(Pose& p) const {
                                false,
                                {},
                                w.fall > 0 ? w.helmet : -1});
+    // Crews and stretchers are drawn from the unit state; they never collide.
+    for (int u = 0; u < Ems::units; u++) {
+        const auto& m = ems.unit[u];
+        if (m.phase != Ems::LOADING || !m.crewOut || m.car < 0 || len(m.stretcher - p.p) > 58) continue;
+        V d = m.heading;
+        float yaw = heading(d);
+        p.scene.push_back({m.stretcher, yaw, 0, 0, -4, 60000 + u * 4 + 2});
+        for (int k = 0; k < 2; k++) {
+            float end = k ? -1.f : 1.f;
+            V at = m.stretcher + d * (1.16f * end) + rightOf(d) * (k ? .07f : -.07f);
+            at.y = floorLevel(at);
+            p.scene.push_back({at, yaw, m.stride + k * 1.3f, 0, -3, 60000 + u * 4 + k});
+        }
+    }
 }
 
 int Street::nearest(V p, bool motoOnly) const {
     float distance = motoOnly ? 6.5f : 4.37f;
     int id = -1;
     for (int i = 0; i < (int)cars.size(); i++) {
-        if (i == controlled || (motoOnly && !motorbike(cars[i].kind))) continue;
+        if (i == controlled || (motoOnly && !motorbike(cars[i].kind)) || cars[i].kind == AMBULANCE) continue;
         float d = len(p - cars[i].p);
         if (d < distance) {
             distance = d;
@@ -600,7 +616,7 @@ void Street::driverOut(const Vehicle& car) {
         const auto& w = people[i];
         if (!w.displaced) continue;
         ++displaced;
-        if (w.fall == 0 && !w.aggro && len(w.p - car.p) > 84.f) spare = i;
+        if (w.fall == 0 && !w.aggro && !w.injured && len(w.p - car.p) > 84.f) spare = i;
     }
     if (displaced < 64)
         spare = -1;
@@ -626,7 +642,7 @@ void Street::driverOut(const Vehicle& car) {
     w.panic = 3;
 }
 
-void Street::knockDown(Civilian& w, V impulse) {
+void Street::knockDown(Civilian& w, V impulse, bool serious) {
     Bones pose = pedestrianBones(w.id, w.phase, w.combat, w.running, w.patrol >= 0);
     V direction = unit(impulse.flat());
     w.rag.launch(
@@ -639,12 +655,30 @@ void Street::knockDown(Civilian& w, V impulse) {
     w.combat = {};
     w.health = 100;
     w.impulse = {};
+    w.injured = serious;
+    w.carried = false;
+    w.medic = -1;
+    w.down = 0;
 }
 
 void Street::pedestrians() {
     if (vehicles.links.size() != cars.size()) vehicles.index(cars);
     if (walkers.links.size() != people.size()) walkers.index(people);
     for (auto& w : people) {
+        // Patients aboard an ambulance and retired slots stay out of the street.
+        if (w.mode == SEATED) continue;
+        if (w.fall > 0 && w.injured) {
+            // Serious casualties stay down. The ragdoll settles, then sleeps
+            // until a crew lifts it; the stretcher drives the bones directly.
+            w.down += step;
+            w.fall = max(.62f, w.fall - step);
+            if (!w.carried && w.down < 4.5f) {
+                w.rag.tick(FallWorld(w.rag.points[BELLY], cars));
+                w.p = middle(w.rag.points, HIP);
+                w.p.y = floorLevel(w.p);
+            }
+            continue;
+        }
         if (w.fall > 0) {
             w.fall = max(0.f, w.fall - step);
             if (w.fall > .61f) {

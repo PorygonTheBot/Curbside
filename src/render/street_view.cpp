@@ -47,6 +47,21 @@ void animateStreet(const Pose& pose, Camera cam, float aspect, float shift, V su
             motorArt::traffic(e, len(e.p - pose.p), time);
             continue;
         }
+        if (e.kind == -4) {
+            // Wheeled stretcher: aluminium frame, mattress and two leg pairs.
+            Frame gurney(facing(e.p, forward(e.yaw)));
+            blob({0, .016f, 0}, 2.1f, .7f);
+            box({0, .74f, 0}, {1.95f, .05f, .58f}, steel, STEEL);
+            box({0, .8f, 0}, {1.85f, .08f, .52f}, color(0xe9edf0), CLOTH);
+            box({.78f, .86f, 0}, {.3f, .06f, .44f}, milk, CLOTH);
+            for (int end : {-1, 1})
+                for (int side : {-1, 1}) {
+                    V top(end * .72f, .72f, side * .25f), foot(end * .62f, .09f, side * .25f);
+                    tube(foot, top, .018f, steel, 5, STEEL);
+                    orb(foot - Y * .03f, {.055f, .055f, .03f}, ink, 6, 4);
+                }
+            continue;
+        }
         if (e.kind < 0)
             pedestrian(e, len(e.p - pose.p) < 17.f);
         else

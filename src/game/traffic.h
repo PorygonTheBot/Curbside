@@ -25,6 +25,11 @@ struct Civilian {
     Ragdoll rag;
     float running = 0;
     int patrol = -1;
+    // A serious casualty stays down until an ambulance crew carries them off,
+    // or they despawn once out of view. medic is the unit assigned to them.
+    bool injured = false, carried = false;
+    int medic = -1;
+    float down = 0;
 };
 
 bool solidCar(V p, float yaw, const Chassis* shape = nullptr);

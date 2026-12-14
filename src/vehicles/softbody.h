@@ -9,7 +9,7 @@
 
 enum Travel { BMX, ON_FOOT, SKATE, DRIVER, MOTO };
 
-enum Body { TAXI, SEDAN, TOWNCAR, VAN, COUPE, WAGON, PATROL, SPORTBIKE, CRUISER, MOTORCOP };
+enum Body { TAXI, SEDAN, TOWNCAR, VAN, COUPE, WAGON, PATROL, SPORTBIKE, CRUISER, MOTORCOP, AMBULANCE };
 
 inline bool motorbike(int kind) {
     return kind >= SPORTBIKE && kind <= MOTORCOP;
@@ -22,7 +22,15 @@ inline bool policeVehicle(int kind) {
 constexpr float motoRadius = .318f, motoAxle = .716f;
 
 constexpr const char* models[] = {"YELLOW CAB", "REGENT", "PARK AVE", "PANEL VAN", "REDLINE",
-                                  "II WAGON",   "PATROL", "FURY 900", "NOMAD",     "HIGHWAY"};
+                                  "II WAGON",   "PATROL", "FURY 900", "NOMAD",     "HIGHWAY",
+                                  "AMBULANCE"};
+
+// Car shells and wheels are cached per four-wheeled body. Motorbikes sit
+// between the patrol car and the ambulance in Body, so map them out.
+inline int shellIndex(int kind) {
+    return kind == AMBULANCE ? 7 : kind;
+}
+constexpr int shellKinds = 8;
 
 // Coordinates on each vehicle run from tail to nose (+X), road to roof (+Y),
 // and driver to passenger (+Z). The 3D cage is shared by all seven shells.

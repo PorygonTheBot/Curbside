@@ -12,7 +12,7 @@ development with C++" workload (includes MSVC and CMake).
 
 ```bat
 build             :: release build -> Curbside.exe and CurbsideCLI.exe
-build test        :: 155 headless simulation checks
+build test        :: 163 headless simulation checks
 build smoke       :: GPU integration check
 build run         :: build, then start the game
 build debug       :: unoptimised build -> build\windows-debug\
@@ -42,7 +42,7 @@ The VS Code "Build (WSL)" task runs `make` inside WSL.
 
 ```sh
 ./Curbside            # play
-make test             # ./Curbside --test : 155 headless simulation checks
+make test             # ./Curbside --test : 163 headless simulation checks
 make smoke            # ./Curbside --smoke: GPU integration check, needs a display
 tools/check_headers.sh  # every header compiles on its own
 ```
@@ -83,6 +83,18 @@ On a persistent stall the game exits and writes an incident record to
 | Quit from anywhere | F10 |
 
 Free roam only. Replays, damage and points last for the current session.
+
+### Casualties and EMS
+
+Pedestrians you shoot, or hit with a car or a fast motorcycle, are seriously
+injured: they stay down instead of getting back up. A fleet of four ambulances
+answers them. Each ambulance carries two patients, and a two-person crew
+stretchers each one aboard before driving off to the nearest hospital (Bellevue,
+St Clare's, Roosevelt or Jersey City Medical Center). The ambulance then comes
+back for anyone still down. While shots have been fired nearby in the last few
+seconds, crews wait at least 50 m away and move in once it is quiet. A casualty
+who drops out of view despawns instead of waiting for a pickup. Ambulances
+can't be taken.
 
 ## Source layout
 

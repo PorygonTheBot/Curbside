@@ -9,9 +9,10 @@
 namespace {
 
 void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe) {
-    const auto& s = silhouettes[kind];
-    bool sport = kind == COUPE, van = kind == VAN, cop = kind == PATROL, cab = kind == TAXI,
-         longroof = van || kind == WAGON;
+    const auto& s = silhouetteOf(kind);
+    bool sport = kind == COUPE, medic = kind == AMBULANCE, van = kind == VAN || medic, cop = kind == PATROL,
+         cab = kind == TAXI, longroof = van || kind == WAGON;
+    V ems = color(0xc8202a);
     V paint = color(s.paint), chrome = color(0xc4c8c9), trim = kind == TOWNCAR ? chrome : ink;
     V glass = color(0x1d324c), amber = color(0xff8826), tint = color(0x8c0c1b);
     float belt = s.belt, roof = s.roof, rear = s.rearPost, front = s.frontPost;
@@ -102,10 +103,23 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe) {
             quad(a, b, upper, bottom, paint, ENAMEL);
             box({-1.048f, 1.453f, .864f * side}, {2.135f, 1.078f, .071f}, paint, ENAMEL);
             Frame sign(at({-1.06f, 1.456f, .906f * side}) * ry(side > 0 ? 0 : PI));
-            box({}, {2.026f, .626f, .019f}, color(0xb33424));
-            if (detail) {
-                label("EXPRESS", {0, .063f, .025f}, 1.84f, .285f, milk, DECAL, heavy);
-                label("HUDSON COURIERS", {0, -.164f, .025f}, 1.77f, .091f, milk);
+            if (medic) {
+                // Box body with a red band and a cross panel, 1990s city EMS.
+                box({0, -.44f, 0}, {2.09f, .16f, .019f}, ems);
+                box({.62f, .09f, .006f}, {.44f, .44f, .016f}, color(0x2457a8));
+                box({.62f, .09f, .017f}, {.31f, .09f, .012f}, milk);
+                box({.62f, .09f, .017f}, {.09f, .31f, .012f}, milk);
+                if (detail) {
+                    label("AMBULANCE", {-.38f, .12f, .025f}, 1.12f, .17f, ems, DECAL, heavy);
+                    label("NYC  EMS", {-.38f, -.08f, .025f}, .9f, .1f, ink, DECAL, heavy);
+                    label("EMERGENCY MEDICAL SERVICE", {0, -.44f, .025f}, 1.7f, .07f, milk);
+                }
+            } else {
+                box({}, {2.026f, .626f, .019f}, color(0xb33424));
+                if (detail) {
+                    label("EXPRESS", {0, .063f, .025f}, 1.84f, .285f, milk, DECAL, heavy);
+                    label("HUDSON COURIERS", {0, -.164f, .025f}, 1.77f, .091f, milk);
+                }
             }
         } else if (longroof)
             tube({-1.1f, belt, .835f * side}, {-1.135f, roof, .775f * side}, .043f, paint, 6);
@@ -202,6 +216,7 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe) {
             if (detail)
                 label(cop     ? "POLICE"
                       : sport ? "R E D L I N E"
+                      : medic ? "AMBULANCE"
                       : van   ? "EXPRESS"
                               : models[kind],
                       {0, cop ? .728f : .657f, .068f}, .726f, cop ? .094f : .061f, cop ? ink : milk, DECAL, heavy);
@@ -287,10 +302,27 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe) {
             }
         }
     }
-    if (van && detail)
+    if (van && detail && !medic)
         for (int j = -2; j <= 2; j++) {
             box({s.frontGlass - .047f, roof + .044f, j * .361f}, {.126f, .041f, .092f}, amber, LIT);
         }
+    if (medic) {
+        // Front light bar plus rear corner beacons. Red and white alternate.
+        box({s.frontGlass - .16f, roof + .075f, 0}, {.3f, .09f, 1.5f}, ink);
+        for (int i : {-1, 1}) {
+            bool lit = flashing && strobe == i;
+            V c = i > 0 ? white : ems;
+            box({s.frontGlass - .16f, roof + .17f, i * .38f}, {.29f, .13f, .68f}, lit ? c * 1.7f : c * .62f,
+                lit ? LIT : STEEL);
+            if (lit)
+                orb({s.frontGlass - .16f, roof + .22f, i * .6f}, {.17f, .08f, .16f}, mix(c, white, .39f), 7, 5,
+                    SPARK);
+            bool back = flashing && strobe == -i;
+            box({-2.12f, roof - .05f, i * .78f}, {.1f, .14f, .14f}, back ? ems * 1.7f : ems * .6f,
+                back ? LIT : STEEL);
+        }
+        if (detail) box({s.frontGlass - .16f, roof + .19f, 0}, {.3f, .1f, .07f}, milk, STEEL);
+    }
     if (cab) {
         box({0, roof + .065f, 0}, {.654f, .093f, .774f}, ink);
         box({0, roof + .198f, 0}, {.486f, .213f, .684f}, milk, LIT);
@@ -319,7 +351,7 @@ void makeTire(int kind, bool close) {
     float width = sport ? .137f : .121f, rim = sport ? .239f : .209f;
     int sides = close ? 28 : 12;
     V tread = color(0x151822), sidewall = color(0x262935), chrome = color(0xc0c9d1);
-    V rimColor = kind == PATROL || kind == VAN ? iron : sport ? color(0xb9b9c2) : chrome;
+    V rimColor = kind == PATROL || kind == VAN || kind == AMBULANCE ? iron : sport ? color(0xb9b9c2) : chrome;
     tube(-Z * width, Z * width, tire - .014f, tread, sides, RUBBER);
     if (close) {
         for (int i : {-1, 1}) {
@@ -447,18 +479,20 @@ void queueBent(const VehiclePart& source, const std::shared_ptr<const Offsets>& 
 
 void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase, bool braking,
          float distance, float door) {
-    static VehiclePart shells[7][2][2][3], wheels[7][2];
+    static VehiclePart shells[shellKinds][2][2][3], wheels[shellKinds][2];
     Frame local(facing(p, dir));
     int lamp = chase ? (sinf(time * 23) > 0 ? 1 : -1) : 0;
     bool close = distance < 27, detail = distance < 43;
     {
         Frame floor(rz(slopeAngle(p, dir)));
         blob({0, .016f, 0}, 2.91f, 1.35f);
-        if (chase) blob({.21f, .026f, 1.33f * lamp}, 3.46f, 1.54f, (lamp > 0 ? color(0x287dff) : red) * 1.35f);
+        if (chase)
+            blob({.21f, .026f, 1.33f * lamp}, 3.46f, 1.54f,
+                 (lamp > 0 ? (kind == AMBULANCE ? white : color(0x287dff)) : red) * 1.35f);
     }
     {
         Frame suspension(at(Y * rig.rise) * rz(rig.pitch) * rx(rig.roll));
-        auto& shell = shells[kind][detail][braking][lamp + 1];
+        auto& shell = shells[shellIndex(kind)][detail][braking][lamp + 1];
         instance(
             shell, [&] { makeShell(kind, detail, braking, chase, lamp); }, &rig);
         if (kind == PATROL && abs(door) > .001f) {
@@ -482,8 +516,18 @@ void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase, bool 
             Frame decal(at({-.535f, .672f, .04f * side}) * ry(side > 0 ? 0 : PI));
             label("POLICE", {}, .845f, .154f, ink, DECAL, heavy);
         }
+        if (kind == AMBULANCE && door > .001f) {
+            // Rear doors swing out about the body corners; a lit cabin behind.
+            box({-2.2f, 1.13f, 0}, {.05f, 1.5f, 1.6f}, color(0xd9e2e6) * 1.4f, LIT);
+            for (int side : {-1, 1}) {
+                Frame swing(at({-2.27f, 0, .9f * side}) * ry(-side * door * 1.9f));
+                box({0, 1.13f, -.42f * side}, {.06f, 1.5f, .84f}, color(0xf3f1ea), ENAMEL);
+                box({-.035f, .62f, -.42f * side}, {.02f, .16f, .84f}, color(0xc8202a));
+                box({-.035f, 1.42f, -.42f * side}, {.02f, .5f, .62f}, color(0x1d324c), AUTO_GLASS);
+            }
+        }
         if (rig.dent && close) {
-            const auto& s = silhouettes[kind];
+            const auto& s = silhouetteOf(kind);
             // Fractures are attached to the glass and follow cage deformation.
             for (int side : {-1, 1}) {
                 float strength = 0, hitZ = 0;
@@ -549,6 +593,6 @@ void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase, bool 
                       rz(-rig.spin[j]);
         wheel.z *= side;
         Frame tireFrame(wheel);
-        instance(wheels[kind][close], [&] { makeTire(kind, close); });
+        instance(wheels[shellIndex(kind)][close], [&] { makeTire(kind, close); });
     }
 }

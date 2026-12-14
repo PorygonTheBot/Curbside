@@ -6,6 +6,7 @@
 #include "game/game.h"
 #include "game/records.h"
 #include "game/stops.h"
+#include "game/street.h"
 #include "platform/gl.h"
 #include "platform/input.h"
 #include "ui/ui.h"
@@ -172,13 +173,47 @@ int smoke(WindowGL& app) {
             return 1;
         }
     }
+    // Ambulance crew on screen: rear doors open, two medics and a stretcher.
+    bool emsOK = false;
+    {
+        g = Game{};
+        g.spot = stopCount - 2;
+        g.relocate(g.spot, true);
+        g.mode = RIDE;
+        in.clear();
+        g.street.footpath({0, 0, 16}, {-1, 0, 16}, 1);
+        int casualty = (int)g.street.people.size() - 1;
+        g.street.people[casualty].p = {0, 0, 16};
+        Street::knockDown(g.street.people[casualty], X * 3.f, true);
+        for (int i = 0; i < 120 * 120; i++) {
+            g.update(in);
+            in.consume();
+            bool crew = false;
+            for (auto& m : g.street.ems.unit) crew |= m.phase == Street::Ems::LOADING && m.crewOut;
+            if (!crew) continue;
+            // Face the scene from the square while the crew is out.
+            V look = (g.street.people[casualty].p - g.pose.p).flat();
+            if (len(look) > 1) g.pose.yaw = g.cameraYaw = heading(look);
+            renderFrame(g, app, in);
+            int medics = 0, stretchers = 0;
+            bool doors = false;
+            for (auto& e : g.pose.scene) {
+                medics += e.kind == -3;
+                stretchers += e.kind == -4;
+                doors |= e.kind == AMBULANCE && e.door > .5f && e.action > 1;
+            }
+            emsOK = medics == 2 && stretchers == 1 && doors;
+            if (emsOK) break;
+        }
+        if (glGetError() != GL_NO_ERROR) emsOK = false;
+    }
     glFinish();
     double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    bool ok = replayOK && walkOK && boardOK && chaseOK && fightOK && impactOK && ragdollOK && doorOK &&
+    bool ok = emsOK && replayOK && walkOK && boardOK && chaseOK && fightOK && impactOK && ragdollOK && doorOK &&
               officerOK && wheelieOK && stoppieOK && motoSpillOK && highwayOK && cityOK && panelOK && skyOK &&
               samples == frames / 9;
     printf("Rendered %d frames in %.2fs, %d/%d samples. Replay, movement, crashes, combat, ragdolls and foot "
-           "pursuit, motorcycle stunts, highway patrol, directory and Midtown %s\n",
+           "pursuit, motorcycle stunts, highway patrol, ambulance crew, directory and Midtown %s\n",
            frames, sec, samples, frames / 9, ok ? "passed" : "failed");
     return ok ? 0 : 1;
 }

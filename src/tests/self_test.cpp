@@ -1016,6 +1016,87 @@ int checks() {
     verify(roads.visits > 0 && roads.visits <= Roads::searchLimit && std::isfinite(len(detour)),
            "A target inside a building has a bounded path search");
 
+    // Emergency medical service: serious casualties stay down until an
+    // ambulance crew carries them off; gunfire keeps the crews back.
+    auto emsScene = [&](int count) {
+        g.reset(true);
+        g.street.cars.clear();
+        g.street.people.clear();
+        g.street.ems = Street::Ems{};
+        k.clear();
+        for (int i = 0; i < count; i++) {
+            V at(-9.f + 2.1f * (i % 9), 0, 18.f - 3.2f * (i / 9));
+            g.street.footpath(at, at - X, 1);
+            g.street.people.back().p = at;
+            Street::knockDown(g.street.people.back(), X * 3.f, true);
+        }
+    };
+    auto units = [&](Street::Ems::Phase phase) {
+        int n = 0;
+        for (auto& m : g.street.ems.unit) n += m.phase == phase;
+        return n;
+    };
+    emsScene(1);
+    advance(g, k, 1200);
+    verify(g.street.people[0].fall > 0 && g.street.people[0].injured && units(Street::Ems::RESPONDING) == 1,
+           "A serious casualty stays down and one ambulance responds");
+    bool arrived = false, crew = false;
+    for (int i = 0; i < 120 * 90 && g.street.people[0].mode != SEATED; i++) {
+        advance(g, k, 1);
+        int medics = 0, stretchers = 0;
+        for (auto& e : g.pose.scene) {
+            medics += e.kind == -3;
+            stretchers += e.kind == -4;
+        }
+        if (medics == 2 && stretchers == 1) crew = true;
+        if (units(Street::Ems::LOADING)) arrived = true;
+    }
+    verify(arrived && crew && g.street.people[0].mode == SEATED && g.street.ems.unit[0].aboard == 1,
+           "The ambulance pulls up and a two-person crew stretchers the casualty aboard");
+    for (int i = 0; i < 120 * 60 && units(Street::Ems::HOSPITAL) == 0; i++) advance(g, k, 1);
+    verify(units(Street::Ems::HOSPITAL) == 1 && !g.street.people[0].injured,
+           "The ambulance leaves for the hospital with its patient");
+    for (int i = 0; i < 120 * 90 && units(Street::Ems::READY) < Street::Ems::units; i++) advance(g, k, 1);
+    verify(units(Street::Ems::READY) == Street::Ems::units, "The unit returns to service after the hospital run");
+
+    emsScene(1);
+    float closest = 1e9f;
+    bool held = false;
+    for (int i = 0; i < 120 * 30; i++) {
+        if (i % 180 == 0) g.street.gunshot(g.pose.p);
+        advance(g, k, 1);
+        for (auto& m : g.street.ems.unit) {
+            if (m.car < 0 || !g.street.ems.active(int(&m - &g.street.ems.unit[0]))) continue;
+            closest = min(closest, len((g.street.cars[m.car].p - g.pose.p).flat()));
+            held |= m.phase == Street::Ems::HOLDING;
+        }
+    }
+    verify(closest > 45.f && g.street.people[0].fall > 0 && !g.street.people[0].carried,
+           "Gunfire keeps the ambulance at a safe distance");
+    for (int i = 0; i < 120 * 90 && g.street.people[0].mode != SEATED; i++) advance(g, k, 1);
+    verify(g.street.people[0].mode == SEATED, "The crew moves in once the shooting stops");
+
+    emsScene(1);
+    advance(g, k, 120);
+    g.pose.p = {0, 0, -70};
+    advance(g, k, 2);
+    verify(!g.street.people[0].injured && g.street.people[0].fall == 0, "A casualty out of view despawns");
+
+    emsScene(11);
+    int peakAboard = 0;
+    for (int i = 0; i < 120 * 300; i++) {
+        advance(g, k, 1);
+        for (auto& m : g.street.ems.unit) peakAboard = max(peakAboard, m.aboard);
+        bool any = false;
+        for (auto& w : g.street.people) any |= w.injured;
+        if (!any) break;
+    }
+    int fleet = 0, waiting = 0;
+    for (auto& c : g.street.cars) fleet += c.kind == AMBULANCE;
+    for (auto& w : g.street.people) waiting += w.injured;
+    verify(fleet <= Street::Ems::units && peakAboard == Street::Ems::seats && !waiting,
+           "Four ambulances, two stretchers each, return until every casualty is cleared");
+
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;
 }

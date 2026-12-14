@@ -68,6 +68,8 @@ struct Vehicle {
     Rig rig;
     bool stolen = false, chasing = false, driven = true;
     int officer = -1;
+    // Ambulance unit that owns this vehicle, or -1 for ordinary traffic.
+    int medic = -1;
     float door = 0, doorSide = -1, redeploy = 0;
     float planTime = 0, stuck = 0;
     V waypoint;
@@ -76,6 +78,6 @@ struct Vehicle {
     float halfWidth() const { return motorbike(kind) ? (spill ? .585f : .344f) : .942f; }
     float halfLength() const { return motorbike(kind) ? 1.034f : 2.24f; }
     V facingDir() const { return forward(yaw); }
-    bool occupied() const { return driven && (track >= 0 || chasing || merge >= 0); }
+    bool occupied() const { return driven && (track >= 0 || chasing || merge >= 0 || medic >= 0); }
     void place(const Circuit& lane);
 };

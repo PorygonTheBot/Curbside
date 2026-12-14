@@ -351,7 +351,7 @@ bool Game::officers() {
     bool contactMade = false;
     footChase = false;
     for (auto& w : street.people) {
-        if (w.patrol < 0 || w.mode == SEATED || w.mode == RELEASED) continue;
+        if (w.patrol < 0 || w.mode == SEATED || w.mode == RELEASED || w.injured) continue;
         auto& c = street.cars[w.patrol];
         float distance = len(pose.p - w.p);
         bool pursueNow = heat && (c.chasing || c.stolen);
@@ -1054,7 +1054,7 @@ float Game::clipLine(V from, V to, int& vehicle) const {
         float height = motorbike(c.kind) ? (c.spill        ? .5f
                                             : c.occupied() ? 1.75f
                                                            : 1.12f)
-                                         : silhouettes[c.kind].roof;
+                                         : silhouetteOf(c.kind).roof;
         if (axis(dot(offset, f), dot(d, f), c.halfLength()) &&
             axis(dot(offset, r), dot(d, r), c.halfWidth()) &&
             axis(offset.y - height * .5f, d.y, height * .5f) && entry < fraction) {
@@ -1108,6 +1108,7 @@ void Game::updateArcade(const Input& in) {
         !(in.held[PUNCH] || in.tap[PUNCH] || in.tap[CLICK]))
         return;
     audio.play(POP);
+    street.gunshot(pose.p);
     a.delay = .265f;
     a.flash = .14f;
     if (--a.charges == 0) a.refill = 1.05f;
@@ -1120,7 +1121,7 @@ void Game::updateArcade(const Input& in) {
         major = w.patrol >= 0;
         incident = true;
         spatter(a.contact, dir);
-        Street::knockDown(w, dir * 5.65f);
+        Street::knockDown(w, dir * 5.65f, true);
     } else {
         int index;
         float part = clipLine(from, a.focus, index);
@@ -1490,7 +1491,9 @@ void Game::collisions() {
         float speed = len(velocity);
         bool hard = !driving() && speed > 8.72f && abs(dot(d, rightOf(f))) < .393f;
         if (speed > 5.4f) spatter(w.p + Y * 1.07f, velocity);
-        Street::knockDown(w, unit(velocity) * limit(speed * .73f + 1.68f, 3, 12.f));
+        // A car above city speed, or a fast motorbike, leaves a casualty for EMS.
+        bool serious = (driving() && speed > 7.5f) || (motorcycling() && speed > 9.5f);
+        Street::knockDown(w, unit(velocity) * limit(speed * .73f + 1.68f, 3, 12.f), serious);
         if (!hard) street.crash(w.p, speed);
         if (hard)
             bail(velocity, -unit(velocity), speed);
@@ -2167,9 +2170,15 @@ void Game::update(const Input& in) {
         playTape();
     }
     pursue();
+    street.emergency(pose.p, forward(cameraYaw));
+    if (!street.ems.news.empty()) {
+        if (noticeTime <= 0 && mode == RIDE) say(street.ems.news, 2.2f);
+        street.ems.news.clear();
+    }
     for (int i = 0; i < (int)street.cars.size(); ++i) {
         auto& c = street.cars[i];
         bool mine = i == street.controlled;
+        if (c.medic >= 0 && !c.driven) continue;  // ambulance away at the hospital
         if (motorbike(c.kind)) {
             if (c.spill && c.spill->age <= 5.2f) {
                 c.spill->tick(street.cars, bike, &c);

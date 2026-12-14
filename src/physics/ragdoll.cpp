@@ -36,7 +36,7 @@ FallWorld::FallWorld(V p, const vector<Vehicle>& cars, const Vehicle* skip) {
                 if (!car.spill) boxes.push_back({car.p + Y * .489f, f, {.964f, .489f, .246f}});
                 continue;
             }
-            const auto& h = silhouettes[car.kind];
+            const auto& h = silhouetteOf(car.kind);
             float deck = min(.965f, h.belt - .017f);
             boxes.push_back({car.p + Y * (deck * .5f), f, {2.24f, deck * .5f, .935f}});
             // A second step supports the body where a sloping windshield

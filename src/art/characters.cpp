@@ -404,8 +404,8 @@ void pedestrian(const Extra& e, bool close) {
         return;
     }
     int id = e.id;
-    bool police = e.kind == -2;
-    int style = police ? -1 : (id * 5 + id / 7) % 8;
+    bool police = e.kind == -2, medic = e.kind == -3, uniform = police || medic;
+    int style = uniform ? -1 : (id * 5 + id / 7) % 8;
     V cream = color(0xffefd0), sun = color(0xffac24), accent = id % 2 ? sun : color(0xd33732);
     const auto& action = e.combat;
     unsigned coats[] = {0xc54133, 0xedb934, 0x334275, 0x99bad1, 0x334442, 0xc53e32, 0x71324e};
@@ -417,6 +417,10 @@ void pedestrian(const Extra& e, bool close) {
     if (police) {
         c = color(0x23417a);
         pants = color(0x18253c);
+    }
+    if (medic) {
+        c = color(0xe8ebee);
+        pants = color(0x1d2a44);
     }
     {
         Frame shade(facing(e.p, forward(e.yaw)));
@@ -434,7 +438,7 @@ void pedestrian(const Extra& e, bool close) {
         taper(knee, foot, .079f, .055f, pants, 6, CLOTH);
 
         {
-            V shoes = police ? black : id % 2 ? milk : ink;
+            V shoes = uniform ? black : id % 2 ? milk : ink;
             V tip = unit(sk[TOE + k] - foot);
             V side = e.skeleton ? unit(cross(tip, knee - foot)) : rightOf(tip);
             Frame shoe({foot, tip, unit(cross(side, tip)), side});
@@ -458,7 +462,7 @@ void pedestrian(const Extra& e, bool close) {
             tube(mix(elbow, hand, .725f), mix(elbow, hand, .862f), .058f, id % 2 ? ink : milk, 8);
         }
         orb(hand, {.062f, .073f, .064f}, skin, 8, 5);
-        if (!police && !e.skeleton && (style == 1 || style == 7) && i > 0 && action.stance == 0) {
+        if (!uniform && !e.skeleton && (style == 1 || style == 7) && i > 0 && action.stance == 0) {
             Frame bag(facing(hand, forward(e.yaw)));
             V leather = style == 1 ? color(0x633f2e) : lemon;
             box({0, -.236f, 0}, {.397f, .292f, .114f}, leather, CLOTH);
@@ -482,6 +486,13 @@ void pedestrian(const Extra& e, bool close) {
         if (style != 0 && style != 1) tube({.192f, .071f, 0}, {.219f, .482f, 0}, .009f, steel, 5);
         if (police || style == 4) box({.179f, .363f, -.094f}, {.028f, .056f, .076f}, police ? lemon : milk);
     }
+    if (medic) {
+        // Navy duty belt, red shoulder flash and an EMS back panel.
+        tube(Y * .006f, Y * .085f, .20f, color(0x1d2a44), 10);
+        for (int side : {-1, 1}) box({0, .47f, .2f * side}, {.16f, .05f, .03f}, color(0xc8202a));
+        Frame patch(at({-.228f, .346f, 0}) * ry(-PI / 2));
+        label("EMS", {}, .2f, .09f, color(0xc8202a), DECAL, heavy);
+    }
     if (police) {
         tube(Y * .006f, Y * .085f, .20f, ink, 10);
         box({.202f, .056f, 0}, {.034f, .06f, .09f}, steel);
@@ -489,7 +500,7 @@ void pedestrian(const Extra& e, bool close) {
         Frame patch(at({-.228f, .346f, 0}) * ry(-PI / 2));
         label("POLICE", {}, .291f, .066f, milk, DECAL, heavy);
     }
-    if (!police && close) {
+    if (!uniform && close) {
         // Accessories live in the same chest frame as the jacket, including
         // during a knockdown. Give each block a mix of local commuters.
         if (style == 0) {
@@ -557,7 +568,7 @@ void pedestrian(const Extra& e, bool close) {
         }
         orb({.136f, h + .656f, 0}, {.025f, .028f, .019f}, skin * .95f, 8, 4);
         tube({.125f, h + .622f, -.025f}, {.125f, h + .622f, .025f}, .005f, hair, 5);
-        if (!police && style == 2) {
+        if (!uniform && style == 2) {
             // Portable cassette headphones.
             for (int i : {-1, 1}) {
                 tube({0, .686f, .111f * i}, {0, .686f, .153f * i}, .062f, black, 7);
@@ -566,17 +577,17 @@ void pedestrian(const Extra& e, bool close) {
             }
             tube({0, .846f, -.096f}, {0, .846f, .096f}, .013f, ink, 5);
         }
-        if (!police && (style == 1 || style == 6)) {
+        if (!uniform && (style == 1 || style == 6)) {
             for (int i : {-1, 1}) box({.122f, .689f, .057f * i}, {.021f, .055f, .093f}, ink, GLASS);
             box({.128f, .699f, 0}, {.02f, .016f, .058f}, ink);
         }
-        if (police || id % 3 == 1) {
+        if (police || (!medic && id % 3 == 1)) {
             tube({0, h + .739f, 0}, {0, h + .799f, 0}, .138f, color(0x283650), 12, CLOTH);
             box({.124f, h + .744f, 0}, {.172f, .019f, .21f}, color(0x263348));
             box({.139f, h + .771f, 0}, {.008f, .036f, .036f}, police ? lemon : milk);
         }
     }
 
-    if (!police && id % 3 == 0) box({.117f, h + .745f, 0}, {.19f, .023f, .222f}, c);
-    if (!police && id % 3 == 1) orb({-.074f, h + .659f, 0}, {.099f, .174f, .119f}, black, 8, 5);
+    if (!uniform && id % 3 == 0) box({.117f, h + .745f, 0}, {.19f, .023f, .222f}, c);
+    if (!uniform && id % 3 == 1) orb({-.074f, h + .659f, 0}, {.099f, .174f, .119f}, black, 8, 5);
 }
