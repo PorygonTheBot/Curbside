@@ -1097,6 +1097,103 @@ int checks() {
     verify(fleet <= Street::Ems::units && peakAboard == Street::Ems::seats && !waiting,
            "Four ambulances, two stretchers each, return until every casualty is cleared");
 
+    // Towing: driverless NPC cars are retired instead of lingering.
+    {
+        auto& st = g.street;
+        // Fresh scene: one patrol car and one civilian car, both driverless.
+        int patrolCar = -1, civCar = -1;
+        for (int i = 0; i < (int)st.cars.size(); i++) {
+            if (patrolCar < 0 && st.cars[i].kind == PATROL) patrolCar = i;
+            if (civCar < 0 && st.cars[i].kind != PATROL && st.cars[i].kind != AMBULANCE &&
+                !motorbike(st.cars[i].kind) && i != st.controlled)
+                civCar = i;
+        }
+        if (patrolCar < 0) {
+            patrolCar = (int)st.cars.size();
+            st.cars.emplace_back();
+            st.cars[patrolCar].kind = PATROL;
+        }
+        if (civCar < 0) {
+            civCar = (int)st.cars.size();
+            st.cars.emplace_back();
+            st.cars[civCar].kind = SEDAN;
+        }
+        verify(patrolCar >= 0 && civCar >= 0, "Tow scene has a patrol and a civilian car");
+        if (patrolCar >= 0 && civCar >= 0) {
+            for (int car : {patrolCar, civCar}) {
+                auto& c = st.cars[car];
+                c.driven = false;
+                c.chasing = false;
+                c.track = -1;
+                c.merge = -1;
+                c.officer = -1;
+                c.speed = 0;
+                c.p = g.pose.p + V(30, 0, 0);
+                c.p.y = floorLevel(c.p);
+            }
+            // Queue civilian first; patrol must still tow first (priority).
+            st.scheduleTow(civCar);
+            st.scheduleTow(patrolCar);
+            // Guards: player car, ambulances and active pursuits never tow.
+            int before = (int)st.towQueue.size();
+            st.scheduleTow(st.controlled);
+            st.scheduleTow(-1);
+            verify((int)st.towQueue.size() == before, "Player car and invalid slots are never queued for tow");
+            // Move the player far away: both cars are out of view and retire.
+            V saved = g.pose.p;
+            g.pose.p = saved + V(500, 0, 500);
+            advance(g, k, 3);
+            verify(st.cars[patrolCar].p.x < -10000 && st.cars[civCar].p.x < -10000,
+                   "Driverless patrol and civilian cars are towed off-view");
+            verify(st.towQueue.empty(), "Tow queue drains after retirement");
+            g.pose.p = saved;
+            // A merely parked, empty car is not abandoned traffic: it must
+            // stay available (e.g. to steal) and is never swept into a tow.
+            {
+                Vehicle parkedCar;
+                parkedCar.kind = SEDAN;
+                parkedCar.driven = false;
+                parkedCar.track = -1;
+                parkedCar.speed = 0;
+                parkedCar.p = saved + V(10, 0, 0);
+                parkedCar.p.y = floorLevel(parkedCar.p);
+                st.cars.push_back(parkedCar);
+                int parked = (int)st.cars.size() - 1;
+                advance(g, k, 40);
+                bool queued = false;
+                for (auto& j : st.towQueue) queued |= j.car == parked;
+                verify(!queued && len((st.cars[parked].p - saved).flat()) < 20.f,
+                       "A parked empty car is not towed");
+            }
+            // A displaced civilian driver who walks well clear leaves a
+            // driverless car that the traffic sweep queues for towing.
+            {
+                Vehicle abandoned;
+                abandoned.kind = SEDAN;
+                abandoned.driven = false;
+                abandoned.track = -1;
+                abandoned.speed = 0;
+                abandoned.p = saved + V(15, 0, 0);
+                abandoned.p.y = floorLevel(abandoned.p);
+                st.cars.push_back(abandoned);
+                int abandonedCar = (int)st.cars.size() - 1;
+                int driver = (int)st.people.size();
+                st.people.emplace_back();
+                auto& w = st.people[driver];
+                w = Civilian{};
+                w.id = driver + 1;
+                w.displaced = true;
+                w.driverOf = abandonedCar;
+                w.p = abandoned.p + V(80, 0, 0);
+                w.p.y = floorLevel(w.p);
+                advance(g, k, 2);
+                bool queued = false;
+                for (auto& j : st.towQueue) queued |= j.car == abandonedCar;
+                verify(queued, "A far-walked displaced driver's car is queued for tow");
+            }
+        }
+    }
+
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;
 }

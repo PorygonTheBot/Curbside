@@ -610,7 +610,9 @@ int Street::nearest(V p, bool motoOnly) const {
     return id;
 }
 
-void Street::driverOut(const Vehicle& car) {
+void Street::driverOut(int carIndex) {
+    if (carIndex < 0 || carIndex >= (int)cars.size()) return;
+    Vehicle& car = cars[carIndex];
     int spare = -1, displaced = 0;
     for (int i = 0; i < (int)people.size(); ++i) {
         const auto& w = people[i];
@@ -640,6 +642,12 @@ void Street::driverOut(const Vehicle& car) {
     w.to = q;
     w.from = p;
     w.panic = 3;
+    w.driverOf = carIndex;
+    // The driver has left: the car is driverless from here on. It tows
+    // once this civilian is well clear (see traffic()), unless the
+    // player has taken it (stolen cars never tow).
+    car.driven = false;
+    car.speed = 0;
 }
 
 void Street::knockDown(Civilian& w, V impulse, bool serious) {
@@ -969,6 +977,15 @@ void Street::anticipateTurns() {
 
 void Street::traffic(const Pose& player) {
     hornDelay = max(0.f, hornDelay - step);
+    // Civilian drivers who bail out and walk away leave their car
+    // driverless. driverOut recorded the exact driver -> car link, so tow
+    // a car only once its own driver is well clear (or gone), never a
+    // merely parked car that happens to be stopped and empty.
+    for (const auto& w : people) {
+        if (!w.displaced || w.driverOf < 0 || w.injured || w.mode == SEATED) continue;
+        const Vehicle& c = cars[w.driverOf];
+        if (len((w.p - c.p).flat()) > 40.f) scheduleTow(w.driverOf);
+    }
     mergePatrol(player.p);
     for (int k = 0; k < (int)cars.size(); ++k) {
         auto& c = cars[k];

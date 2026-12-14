@@ -102,6 +102,18 @@ struct Street {
     V footRoute(V p, V goal) const;
     // Test the cruiser on both cars' local axes while braking beside traffic.
     bool parkingRoom(const Vehicle& c, V at) const;
+    // Driverless NPC cars (patrol cruisers whose officer was injured and
+    // taken away, civilian cars whose driver left) are queued for towing
+    // instead of lingering as permanent roadblocks. Patrol cars tow first.
+    // The player's car, ambulances and cars in an active pursuit never tow.
+    struct TowJob {
+        int car = -1;
+        float waited = 0;
+        bool police = false;
+    };
+    vector<TowJob> towQueue;
+    void scheduleTow(int car);
+    void runTows(V player);
     V doorSpot(const Vehicle& c) const {
         V f = c.facingDir();
         return c.p + f * .098f + rightOf(f) * (c.doorSide * (motorbike(c.kind) ? 1.12f : 1.68f));
@@ -109,7 +121,7 @@ struct Street {
     bool dispatchOnFoot(int carIndex, V target);
     void snapshot(Pose& p) const;
     int nearest(V p, bool motoOnly = false) const;
-    void driverOut(const Vehicle& car);
+    void driverOut(int car);
     // A serious knockdown leaves the casualty down for the ambulance crew.
     static void knockDown(Civilian& w, V impulse, bool serious = false);
     void pedestrians();
