@@ -2,7 +2,8 @@
 
 New York and Jersey City, 1999. An open-world freestyle game: walk, ride BMX,
 skate, drive and ride motorcycles through Midtown, downtown and the Jersey docks.
-C++17 and OpenGL 3.3, native on Windows (Win32/WGL) and Linux (X11/GLX).
+C++17 and OpenGL 3.3, native on Windows (Win32/WGL), Linux (X11/GLX)
+and macOS (Cocoa/NSOpenGL).
 Everything visible and audible is generated in code.
 
 ## Build on Windows
@@ -37,6 +38,27 @@ make clean
 ```
 
 The VS Code "Build (WSL)" task runs `make` inside WSL.
+
+## Build on macOS
+
+Requirements: Xcode command line tools (`xcode-select --install`) and CMake
+(`brew install cmake`). The release build is a universal binary (Apple
+silicon + Intel), minimum macOS 11.
+
+```sh
+./build.sh test       # builds Curbside.app + CurbsideCLI, runs the checks
+./build.sh smoke      # GPU integration check
+./build.sh run        # builds, then launches the game
+./build.sh debug      # unoptimised build -> build/macos-debug/
+./build.sh clean
+```
+
+`build.sh` mirrors Windows' `build.bat`: CMake into `build/macos/`, the
+`Curbside.app` bundle plus a `CurbsideCLI` twin in the repository root.
+Audio uses CoreAudio (default output unit), window/input are Cocoa/NSOpenGL.
+CI builds the bundle on a macOS runner and attaches the zip to the release;
+the binary is ad-hoc signed, so the first launch needs right-click > Open
+(Gatekeeper). Notarization would need a paid Apple Developer account.
 
 ## Run and test (Linux)
 
@@ -102,10 +124,11 @@ can't be taken.
 src/
   main.cpp              entry point: game loop, --test and --smoke dispatch
   core/math             vectors, bases, matrices, camera, shared RNG
-  platform/             window + GL context (window_win32 / window_x11), key
-                        mapping, GL loader (glad, Windows only), include wrappers
-  audio/                procedural audio: waveOut on Windows, PulseAudio
-                        (dlopen'd at runtime) on Linux
+  platform/             window + GL context (window_win32 / window_x11 /
+                        window_cocoa), key mapping, GL loader (glad, Windows only),
+                        include wrappers
+  audio/                procedural audio: waveOut on Windows, CoreAudio on
+                        macOS, PulseAudio (dlopen'd at runtime) on Linux
   render/               mesh building, text, palette, shaders, renderer, street view
   world/                NYC survey decoding (metro), terrain, props, city,
                         Midtown props, landmarks, streamed skyline, makeWorld()
