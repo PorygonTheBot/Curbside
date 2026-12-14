@@ -1,4 +1,5 @@
 # Curbside / Hudson Run -- Linux, C++17, OpenGL 3.3, X11.
+# On macOS use ./build.sh (CMake); this Makefile is Linux-only.
 #
 #   make            build ./Curbside (release, parallel: make -j)
 #   make test       build and run the headless simulation checks
@@ -6,6 +7,10 @@
 #   make run        build and launch the game
 #   make debug      unoptimised build with debug info into build/debug
 #   make clean      remove build outputs
+
+ifeq ($(shell uname -s),Darwin)
+$(error macOS builds use ./build.sh (CMake). This Makefile is Linux/X11 only.)
+endif
 
 TARGET   := Curbside
 CXX      ?= g++
