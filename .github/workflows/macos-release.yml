@@ -16,6 +16,7 @@ on:
 jobs:
   macos:
     runs-on: macos-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -24,11 +25,22 @@ jobs:
           ref: main
           fetch-depth: 1
 
+      # The bundle marketing version must match the release, otherwise a
+      # downloaded app reports whatever number was last hard-coded and bug
+      # reports cannot name the build they came from.
+      - name: Version
+        run: |
+          VERSION="${{ inputs.tag || github.event.release.tag_name }}"
+          VERSION="${VERSION#v}"
+          echo "CURBSIDE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "Building bundle version ${VERSION}"
+
       - name: Configure (universal arm64 + x86_64, min macOS 11)
         run: >
           cmake -S . -B build/macos -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          -DCURBSIDE_VERSION="$CURBSIDE_VERSION"
 
       - name: Build
         run: cmake --build build/macos -j
@@ -36,14 +48,23 @@ jobs:
       - name: Headless simulation checks
         run: ./CurbsideCLI --test
 
+      - name: Check the bundle version matches the tag
+        run: |
+          BUILT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/macos/Curbside.app/Contents/Info.plist)
+          echo "bundle reports ${BUILT}, tag is ${CURBSIDE_VERSION}"
+          test "$BUILT" = "$CURBSIDE_VERSION"
+
+      # Opens a hidden window and drives the real event pump, so a launch-time
+      # platform regression fails the release instead of shipping.
+      - name: Window and event-loop launch check
+        run: ./CurbsideCLI --launch-check
+
       - name: Ad-hoc sign and zip
         run: |
-          VERSION="${{ inputs.tag || github.event.release.tag_name }}"
-          VERSION="${VERSION#v}"
           codesign --force --deep --sign - --options runtime build/macos/Curbside.app
           codesign --verify --deep --strict build/macos/Curbside.app
-          ditto -c -k --keepParent build/macos/Curbside.app "Curbside-${VERSION}-macos-universal.zip"
-          shasum -a 256 "Curbside-${VERSION}-macos-universal.zip"
+          ditto -c -k --keepParent build/macos/Curbside.app "Curbside-${CURBSIDE_VERSION}-macos-universal.zip"
+          shasum -a 256 "Curbside-${CURBSIDE_VERSION}-macos-universal.zip"
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2

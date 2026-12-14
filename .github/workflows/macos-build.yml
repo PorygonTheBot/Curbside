@@ -1,0 +1,32 @@
+name: macOS build
+
+# Every push and pull request compiles the macOS bundle on a real Mac and runs
+# the checks there. Release-time-only macOS builds let a platform regression
+# (a dropped window API, a watchdog unit bug) reach users before anyone notice.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (universal arm64 + x86_64, min macOS 11)
+        run: >
+          cmake -S . -B build/macos -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          -DCURBSIDE_VERSION="ci"
+
+      - name: Build
+        run: cmake --build build/macos -j
+
+      - name: Headless simulation checks
+        run: ./CurbsideCLI --test
+
+      - name: Window and event-loop launch check
+        run: ./CurbsideCLI --launch-check

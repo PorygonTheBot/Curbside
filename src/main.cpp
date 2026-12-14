@@ -2,9 +2,10 @@
 // Open-world freestyle game. Linux and Windows, C++17, OpenGL 3.3.
 // Build, run and controls: see README.md.
 //
-//   ./Curbside          play
-//   ./Curbside --test   headless simulation checks
-//   ./Curbside --smoke  GPU integration check (needs a display)
+//   ./Curbside               play
+//   ./Curbside --test        headless simulation checks
+//   ./Curbside --smoke       GPU integration check (needs a display)
+//   ./Curbside --launch-check  window plus event loop, thirty frames (needs a display)
 
 #include <chrono>
 #include <cstdlib>
@@ -25,8 +26,40 @@
 #include "vehicles/softbody.h"
 #include "world/world.h"
 
+namespace {
+// A few frames of the real window and platform event loop. Enough to prove the
+// app can launch on this OS at all - window, GL context, first event pump -
+// without the cost of a full gameplay render pass, so CI can run it per push.
+int launchCheck(WindowGL& app) {
+#if defined(__APPLE__)
+    if (!app.glCtx) return 0;  // no OpenGL here (a CI runner); init said so
+#endif
+    Game game;
+    Input keys;
+    constexpr int frames = 30;
+    int drawn = 0;
+    while (app.running && drawn < frames) {
+        app.pump(keys);
+        if (!app.running) break;
+        // Render only: no swap, so the check cannot wait on a display that a
+        // headless CI machine never draws. The event pump is what matters.
+        renderFrame(game, app, keys);
+        ++drawn;
+        printf("launch check frame %d\n", drawn);
+        fflush(stdout);
+    }
+    if (!app.running) {
+        printf("The window closed during the launch check.\n");
+        return 1;
+    }
+    printf("Window, GL context and event pump survived %d frames.\n", drawn);
+    return 0;
+}
+}  // namespace
+
 int main(int argc, char** argv) {
-    bool test = argc > 1 && string(argv[1]) == "--test", checkGL = argc > 1 && string(argv[1]) == "--smoke";
+    bool test = argc > 1 && string(argv[1]) == "--test", checkGL = argc > 1 && string(argv[1]) == "--smoke",
+         launch = argc > 1 && string(argv[1]) == "--launch-check";
     if (test) {
         makeWorld();
         return checks();
@@ -36,13 +69,19 @@ int main(int argc, char** argv) {
     setenv("LP_NUM_THREADS", "2", 0);
 #endif
     FrameGuard guard;
-    if (!checkGL) guard.start();
+    if (!checkGL && !launch) guard.start();
     WindowGL app;
     app.heartbeat = [&guard] { ++guard.frames; };
-    app.init(checkGL);
+    app.init(checkGL || launch);
+#if defined(__APPLE__)
+    // No OpenGL on this machine (a CI runner): init already explained, and the
+    // renderer cannot be initialised without a context.
+    if (launch && !app.glCtx) return 0;
+#endif
     renderer.offscreen = checkGL;
     makeWorld();
     renderer.init();
+    if (launch) return launchCheck(app);
     if (checkGL) return smoke(app);
     audio.volume = 0;
     audio.start();

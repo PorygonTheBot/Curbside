@@ -4,6 +4,7 @@
 #   make            build ./Curbside (release, parallel: make -j)
 #   make test       build and run the headless simulation checks
 #   make smoke      GPU integration check (needs a display)
+#   make launch     window and event loop only, thirty frames (needs a display)
 #   make run        build and launch the game
 #   make debug      unoptimised build with debug info into build/debug
 #   make clean      remove build outputs
@@ -35,7 +36,7 @@ else
   OUTPUT := $(TARGET)
 endif
 
-.PHONY: all test smoke run debug clean
+.PHONY: all test smoke launch run debug clean
 all: $(OUTPUT)
 
 $(OUTPUT): $(OBJS)
@@ -50,6 +51,9 @@ test: $(OUTPUT)
 
 smoke: $(OUTPUT)
 	./$(OUTPUT) --smoke
+
+launch: $(OUTPUT)
+	./$(OUTPUT) --launch-check
 
 run: $(OUTPUT)
 	./$(OUTPUT)

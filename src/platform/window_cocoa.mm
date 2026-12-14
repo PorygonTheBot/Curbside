@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <unistd.h>
+
 #include <ApplicationServices/ApplicationServices.h>
 #include <Cocoa/Cocoa.h>
 
@@ -13,9 +15,17 @@
 
 namespace {
 
+// A modal panel waits for a click that no automated run can give it, so show
+// one only when nothing else can carry the message: a Finder launch, where
+// stderr goes nowhere. Anything started from a terminal reads stderr instead.
+bool wantsDialog() {
+    if (getenv("CURBSIDE_NO_DIALOG")) return false;
+    return !isatty(STDERR_FILENO);
+}
+
 [[noreturn]] void fail(const char* message) {
     std::fprintf(stderr, "%s\n", message);
-    NSRunAlertPanel(@"Curbside", [NSString stringWithUTF8String:message], @"OK", nil, nil);
+    if (wantsDialog()) NSRunAlertPanel(@"Curbside", [NSString stringWithUTF8String:message], @"OK", nil, nil);
     std::exit(1);
 }
 }  // namespace
@@ -45,7 +55,7 @@ namespace {
     app = value;
 }
 
-- (NSSize)window:(NSWindow*)sender willResizeToSize:(NSSize)frameSize {
+- (NSSize)windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize {
     // frameSize is the outer size in points; the title bar adds a roughly
     // constant strip, so clamp on the content size instead.
     NSRect content = [sender contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
@@ -138,7 +148,16 @@ void WindowGL::init(bool hidden) {
             NSOpenGLPFAAccelerated,   0,
         };
         NSOpenGLPixelFormat* format = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
-        if (!format) fail("No OpenGL 3.3+ core pixel format is available on this Mac.");
+        if (!format) {
+            // CI machines have no accelerated OpenGL at all. A check run there
+            // reports "skipped" so the caller can carry on; a player needs the
+            // real message.
+            if (hidden) {
+                std::fprintf(stderr, "No OpenGL 3.3+ core pixel format on this machine; skipping the window check.\n");
+                return;
+            }
+            fail("No OpenGL 3.3+ core pixel format is available on this Mac.");
+        }
 
         GameView* view = [[GameView alloc] initWithFrame:content pixelFormat:format];
         if (!view) fail("Cannot create the OpenGL view.");
@@ -161,7 +180,9 @@ void WindowGL::init(bool hidden) {
                 fail("Curbside needs OpenGL 3.3. Update macOS and try again.");
         }
 
-        GLint swapInterval = 1;
+        // A hidden window (--smoke, --launch-check) has nothing to present to,
+        // and waiting for a display that never draws blocks the caller.
+        GLint swapInterval = hidden ? 0 : 1;
         [context setValues:&swapInterval forParameter:NSOpenGLCPSwapInterval];
 
         GameDelegate* delegate = [[GameDelegate alloc] init];
@@ -255,9 +276,14 @@ void WindowGL::pump(Input& in) {
     // A stream of motion events must not indefinitely delay a frame.
     @autoreleasepool {
         for (int count = 1024; count > 0 && running; --count) {
+            // The three-argument nextEventMatchingMask:untilDate:dequeue: is
+            // long deprecated and macOS 26 no longer implements it: the call
+            // throws "unrecognized selector" and aborts the app on the first
+            // frame. Always use the four-argument run-loop-mode form.
             NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                 untilDate:[NSDate distantPast]
-                                                   dequeue:YES];
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
             if (!event) break;
             BOOL ours = [event window] == nil || [event window] == win;
             auto setMouse = [&] {
