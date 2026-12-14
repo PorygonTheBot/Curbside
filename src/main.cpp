@@ -96,6 +96,10 @@ int main(int argc, char** argv) {
         audio.sportEngine = display.travel == MOTO ? motorPitch(display.speed)
                               : display.travel == DRIVER ? carPitch(display.speed, display.vehicleType)
                                                          : 0.f;
+        {
+            bool hearSiren = false;
+            audio.siren = game.street.sirenLevel(display.p, hearSiren);
+        }
         audio.motor = display.travel == DRIVER ? .07f + abs(display.speed) / 35.f : 0;
         audio.rev = keys.up() ? 1.f : 0.f;
         audio.skidding = display.travel == MOTO && display.braking     ? .46f * limit(abs(display.speed) / 15)

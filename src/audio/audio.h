@@ -74,6 +74,10 @@ struct Audio {
     int clock = 0;
     std::atomic<float> motor{0}, rev{0}, skidding{0};
     std::atomic<float> sportEngine{0};
+    // Siren wail level (0..1) from the nearest active ambulance; the synth
+    // sweeps a triangle-ish tone while level > 0.
+    std::atomic<float> siren{0};
+    float sirenPhase = 0, sirenGain = 0;
     float clutch = 0, motoPhase = 0;
     float piston = 0, enginePitch = 0;
     float filtered = 0, gain = 0, rolling = 0, pulse = 0;
