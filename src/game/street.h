@@ -129,6 +129,8 @@ struct Street {
     void snapshot(Pose& p) const;
     int nearest(V p, bool motoOnly = false) const;
     void driverOut(int car);
+    // Road rage (issue #5): an angered driver gets out ready to fight.
+    void rageEject(int car, V player);
     // A serious knockdown leaves the casualty down for the ambulance crew.
     static void knockDown(Civilian& w, V impulse, bool serious = false);
     void pedestrians();

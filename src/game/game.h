@@ -133,6 +133,9 @@ struct Game {
     void relocate(int id, bool newSession = false);
     void respawn();
     bool directory(const Input& in);
+    int subwaySpot = 0;
+    bool subway(const Input& in);
+    void rideSubway(int station);
 
     void reset(bool fresh = false);
     void choose(int offset);

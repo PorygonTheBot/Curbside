@@ -653,6 +653,21 @@ void Street::driverOut(int carIndex) {
     car.speed = 0;
 }
 
+void Street::rageEject(int carIndex, V player) {
+    if (carIndex < 0 || carIndex >= (int)cars.size()) return;
+    Vehicle& c = cars[carIndex];
+    if (c.kind == AMBULANCE || c.medic >= 0 || c.chasing || c.stolen || c.officer >= 0 || motorbike(c.kind))
+        return;
+    // Reuse the displaced-driver spawn, then ignite them.
+    driverOut(carIndex);
+    for (auto& w : people)
+        if (w.displaced && w.driverOf == carIndex && !w.injured) {
+            w.aggro = 8.f;
+            w.yaw = heading(player - w.p);
+            return;
+        }
+}
+
 void Street::knockDown(Civilian& w, V impulse, bool serious) {
     Bones pose = pedestrianBones(w.id, w.phase, w.combat, w.running, w.patrol >= 0);
     V direction = unit(impulse.flat());
@@ -1055,6 +1070,20 @@ void Street::traffic(const Pose& player) {
             }
         });
         if (city.first >= 0 && c.track >= city.first) desired = min(desired, forecast[i].allowed);
+        // Road rage: a driver boxed in behind the stopped player for a
+        // few seconds gets out angry instead of waiting forever.
+        if (controlled >= 0 && c.speed < .3f && desired < .3f) {
+            V d = cars[controlled].p - c.p;
+            if (dot(d, f) > 0 && dot(d, f) < 9.f && abs(dot(d, right)) < 2.2f &&
+                abs(cars[controlled].speed) < .5f) {
+                c.stuck += step;
+                if (c.stuck > 4.5f) {
+                    rageEject(i, player.p);
+                    c.stuck = 0;
+                }
+            } else
+                c.stuck = 0;
+        }
         if (c.caution > 0) {
             c.caution = max(0.f, c.caution - step);
             V d = c.hazard - c.p;

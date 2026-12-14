@@ -783,6 +783,10 @@ void Game::carImpact(V point, V normal, float closing, int other) {
             severity *= target.kind == VAN ? .94f : .79f;
             target.addDamage(limit((closing - 2.2f) * .95f, 0.f, 22.f));
             load(target, -normal, closing * (car.kind == VAN ? .99f : .79f));
+            if (closing > 6.f) {
+                street.rageEject(other, pose.p);
+                say("FENDER-BENDER   /   ROAD RAGE!", 1.8f);
+            }
             target.rig.drift -= normal * min(9.7f, closing * .36f);
         }
     }
@@ -1591,6 +1595,61 @@ void Game::respawn() {
         reset();
 }
 
+void Game::rideSubway(int station) {
+    const auto& list = stations();
+    if (station < 0 || station >= (int)list.size()) return;
+    V at = list[station].pos;
+    // Step out beside the entrance, on the pavement.
+    pose.p = at;
+    if (!street.walkClear(pose.p, .5f)) {
+        for (int j = 1; j < 300; j++) {
+            V trial = at + forward(j * 2.39996f) * (.46f * sqrtf(j));
+            if (street.walkClear(trial, .5f)) { pose.p = trial; break; }
+        }
+    }
+    pose.p.y = floorLevel(pose.p);
+    pose.yaw = cameraYaw = list[station].yaw;
+    velocity = {};
+    street.streamCity(pose.p);
+    street.snapshot(pose);
+    tape.lead.clear();
+    tape.sample(pose);
+    mode = RIDE;
+    say(fmt("SUBWAY   /   %s", list[station].line.c_str()), 2.2f);
+    audio.play(START);
+    hintTime = 4.f;
+}
+
+bool Game::subway(const Input& in) {
+    const auto& list = stations();
+    if (mode != SUBWAY) {
+        // On foot at a station entrance: GRAB rides the subway.
+        if (list.empty() || !walking() || pose.skeleton || !in.tap[GRAB]) return false;
+        float d;
+        int here = nearestStation(pose.p, d);
+        if (here < 0 || d > 4.f) return false;
+        subwaySpot = here;
+        mode = SUBWAY;
+        audio.play(TICK);
+        return true;
+    }
+    if (in.tap[GRAB] || in.tap[SPOTS] || in.tap[ESCAPE] || in.tap[PAUSE]) {
+        mode = RIDE;
+        audio.play(TICK);
+        return true;
+    }
+    int delta = (in.tap[DOWN] || in.tap[S]) - (in.tap[UP] || in.tap[W]);
+    if (delta && !list.empty()) {
+        subwaySpot = (subwaySpot + delta + (int)list.size()) % (int)list.size();
+        audio.play(TICK);
+    }
+    if ((in.tap[ENTER] || in.tap[SPACE]) && !list.empty()) {
+        rideSubway(subwaySpot);
+        return true;
+    }
+    return true;
+}
+
 bool Game::directory(const Input& in) {
     if (in.tap[SPOTS] && mode != PLAYBACK && mode != DIRECTORY) {
         beforeDirectory = mode;
@@ -1990,6 +2049,7 @@ void Game::updateContact(const Input& in) {
 }
 
 void Game::update(const Input& in) {
+    if (subway(in)) return;
     if (directory(in)) return;
     if (mode != PAUSED && mode != PLAYBACK) {
         dayNight.advance(step);

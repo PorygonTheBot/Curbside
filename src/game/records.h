@@ -10,7 +10,7 @@
 #include "game/pose.h"
 #include "vehicles/softbody.h"
 
-enum Mode { GARAGE, RIDE, PAUSED, PLAYBACK, DIRECTORY, SKYLINE };
+enum Mode { GARAGE, RIDE, PAUSED, PLAYBACK, DIRECTORY, SKYLINE, SUBWAY };
 
 enum Contact { PAVEMENT, AIR, GRIND };
 

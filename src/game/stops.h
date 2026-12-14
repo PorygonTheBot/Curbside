@@ -35,3 +35,14 @@ inline const Stop stops[] = {{"TIMES SQUARE", "BROADWAY   /   W 44 ST", {868, 0,
 constexpr int stopCount = sizeof(stops) / sizeof(stops[0]);
 
 int closestStop(V p);
+
+// Subway stations (issue #5): filled from the survey's stair entrances
+// (position + line name) on first use. Riding between stations is fast
+// travel on foot.
+struct Station {
+    V pos;
+    string line;
+    float yaw = 0;
+};
+const vector<Station>& stations();
+int nearestStation(V p, float& dist);
