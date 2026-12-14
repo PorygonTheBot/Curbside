@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <thread>
-#include <vector>
 
 #include "app/frame_pacing.h"
 #include "audio/audio.h"
@@ -28,39 +27,6 @@
 
 int main(int argc, char** argv) {
     bool test = argc > 1 && string(argv[1]) == "--test", checkGL = argc > 1 && string(argv[1]) == "--smoke";
-    if (argc > 5 && string(argv[1]) == "--capture") {
-        // Temporary debug aid: render one frame at a pose into a PPM.
-        WindowGL shot;
-        shot.init(true);
-        renderer.offscreen = true;
-        makeWorld();
-        renderer.init();
-        Game view;
-        Input none;
-        view.relocate(2, true);
-        view.pose.p = {float(atof(argv[2])), view.pose.p.y, float(atof(argv[3]))};
-        view.pose.yaw = view.cameraYaw = float(atof(argv[4])) * PI / 180.f;
-        view.mode = RIDE;
-        for (int i = 0; i < 30; i++) view.update(none);
-        if (argc > 6 && string(argv[6]) == "sky") {
-            view.mode = SKYLINE;
-            view.skyAngle = float(atof(argv[4])) * PI / 180.f;
-            view.skyHeight = argc > 7 ? float(atof(argv[7])) : 215;
-        }
-        renderFrame(view, shot, none);
-        std::vector<unsigned char> px(size_t(shot.width) * shot.height * 4);
-        glBindFramebuffer(GL_FRAMEBUFFER, renderer.aa ? renderer.resolved.fbo : 0);
-        glReadBuffer(GL_COLOR_ATTACHMENT0);
-        glReadPixels(0, 0, shot.width, shot.height, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-        FILE* f = fopen(argv[5], "wb");
-        if (f) {
-            fprintf(f, "P6\n%d %d\n255\n", shot.width, shot.height);
-            for (int y = shot.height - 1; y >= 0; y--)
-                for (int x = 0; x < shot.width; x++) fwrite(&px[(size_t(y) * shot.width + x) * 4], 1, 3, f);
-            fclose(f);
-        }
-        return 0;
-    }
     if (test) {
         makeWorld();
         return checks();
