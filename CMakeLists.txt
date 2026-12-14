@@ -31,6 +31,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+# Static MSVC runtime: the .exe runs on a machine without the VC++
+# redistributable. Set before any target is created so single-config
+# generators (Ninja) apply it to every object, not just later targets.
+if(WIN32 AND MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 file(GLOB_RECURSE CURBSIDE_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 if(APPLE)
     file(GLOB CURBSIDE_OBJC_SOURCES CONFIGURE_DEPENDS src/platform/*.mm)
@@ -44,8 +51,6 @@ add_library(curbside_core OBJECT ${CURBSIDE_SOURCES})
 target_include_directories(curbside_core PUBLIC src third_party/glad/include)
 
 if(WIN32)
-    # Static runtime: the .exe runs on a machine without the VC++ redistributable.
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_compile_definitions(curbside_core PUBLIC
         NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES UNICODE _UNICODE)
     if(MSVC)
