@@ -50,6 +50,10 @@ out vec4 frag;
 uniform vec3 eye,sun;
 uniform vec3 sunTint,fogTint;
 uniform float time,sunAmt,ambientDay,nightAmt,fogDensity;
+uniform vec3 carPos,carDir;
+uniform float carAmt;
+uniform vec4 lampPos[8];
+uniform int lampCount;
 uniform mat4 lightVP,motionVP,reflectVP;
 uniform sampler2DShadow lightTex,motionTex;
 uniform sampler2D noiseTex,mirrorTex;
@@ -84,7 +88,7 @@ void main(){
     float dist=length(V);V/=max(dist,.0001);
     if(dot(N,V)<0.)N=-N;
     vec3 c=albedo;vec2 uv=abs(N.y)>.68?p.xz:(abs(N.x)>.65?p.zy:p.xy);
-    float gloss=0.,shine=29.;
+    float gloss=0.,shine=29.,emit=0.;
     if(mat==26){
         vec2 dir=vec2(N.z,-N.x);
         float x=dot(p.xz,dir);
@@ -103,6 +107,12 @@ void main(){
         float glass=(mat==21?.233:mat==22?.316:.444);
         float sill=(mat==21?.326:mat==22?.363:.411);
         float v=max((q.x-glass)*span,(q.y-sill)*floorH);
+        // A scatter of windows is lit after dark (#17).
+        if(nightAmt>.02&&v<-.03){
+            vec2 cell=floor(a);
+            float pick=hash(cell+vec2(3.7,8.1));
+            if(pick>.56)emit=(.5+.5*hash(cell+vec2(7.3,1.9)))*nightAmt*(mat==23?.32:.92);
+        }
         if(mat==21){
             vec2 br=uv2*vec2(3.47,8.67);br.x+=.5*mod(floor(br.y),2.);
             c*=.862+.23*texNoise(floor(br)+.5)+.17*seam(br,.063)*(1.-smoothstep(15.,57.,dist));
@@ -224,8 +234,25 @@ void main(){
     vec3 fill=vec3(.154,.102,.092)*(.59-.43*N.y)+vec3(.038,.05,.069)*sat(dot(N,-sun));
     vec3 light=sky*mix(.18,1.,ambientDay+.12)+fill+sunTint*vec3(.606,.475,.29)*nd*sh*sunAmt;
     light+=vec3(.10,.13,.20)*nightAmt;
+    // Warm pools under the nearest street lamps (#17).
+    float up=sat(N.y*.7+.4);
+    for(int i=0;i<8;i++){
+        if(i>=lampCount)break;
+        float d=length(lampPos[i].xz-p.xz);
+        float att=sat(1.-d/lampPos[i].w);
+        light+=vec3(1.,.72,.42)*(att*att*up*.72*nightAmt);
+    }
+    // Headlights throw a cone along the vehicle's nose (#17).
+    {
+        vec3 ch=p-carPos;
+        float along=dot(ch,carDir);
+        float sideLen=length(ch-carDir*along);
+        float beam=sat(1.-sideLen/(.72+along*.3))*step(0.,along)*sat(1.-along/28.);
+        light+=vec3(.98,.95,.86)*beam*(.85*carAmt)*(.22+.78*nightAmt);
+    }
     if(mat==15)light+=.09;
     vec3 rgb=c*light+spec*vec3(1.,.9,.69)*sh+vec3(.112,.138,.16)*fres*(gloss+.115);
+    rgb+=emit*vec3(1.,.79,.47);
     float cameraH=smoothstep(32.,184.,abs(eye.y));
     float fog=1.-exp(-pow(max(dist-5.,0.)*mix(p.z< -134.?.00332:.0065,.00084,cameraH)*fogDensity,1.46));
     fog+=p.z< -134.?.105*smoothstep(274.,670.,dist):.15*smoothstep(118.,290.,dist);

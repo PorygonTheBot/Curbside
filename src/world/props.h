@@ -16,6 +16,14 @@ void building(V pos, float angle, float w, int floors, int id, float depth = 8.6
 
 extern vector<std::pair<V, float>> treeCrowns;
 
+// Warm pools under the tall street lamps, collected while the city is built
+// and handed to the renderer as a small set of nearby point lights.
+struct PointLight {
+    V p;
+    float radius;
+};
+extern vector<PointLight> streetLights;
+
 void tree(V p, float scale = 1);
 
 void bench(V p, V f);
