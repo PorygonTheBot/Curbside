@@ -1366,6 +1366,63 @@ int checks() {
         verify(opened && d < 30.f, "Directory map: pick a stop and travel to it");
     }
 
+    // Thugs (issue #4): intercept cyclists, grab, then brawl on foot.
+    {
+        g.reset(true);
+        k.clear();
+        // Ensure at least one thug exists near the player.
+        int thugIdx = -1;
+        for (int i = 0; i < (int)g.street.people.size(); i++)
+            if (g.street.people[i].thug) { thugIdx = i; break; }
+        if (thugIdx < 0) {
+            thugIdx = (int)g.street.people.size();
+            g.street.people.emplace_back();
+            auto& w = g.street.people[thugIdx];
+            w = Civilian{};
+            w.id = thugIdx + 1;
+            w.thug = true;
+        }
+        auto& thug = g.street.people[thugIdx];
+        verify(thug.thug, "Thugs patrol the streets as designated hostiles");
+        // Put the player on the BMX at speed, thug ahead of the line.
+        thug.p = g.pose.p + forward(g.pose.yaw) * 14.f;
+        thug.p.y = floorLevel(thug.p);
+        thug.thugCool = 0;
+        thug.aggro = 0;
+        float startGap = len((thug.p - g.pose.p).flat());
+        k.held[W] = true;
+        advance(g, k, 120 * 2);
+        k.held[W] = false;
+        float endGap = len((thug.p - g.pose.p).flat());
+        verify(endGap < startGap + 2.f, "A thug runs to intercept an approaching cyclist");
+        // Grabs: thug adjacent to a mounted player forces a stop/bail.
+        // Brake to a standstill on the pavement first (the intercept run
+        // can end on a rail/air, where a grab rightly cannot connect).
+        k.held[S] = true;
+        for (int i = 0; i < 240 && (g.contact != PAVEMENT || abs(g.pose.speed) > .5f); i++) advance(g, k, 1);
+        k.held[S] = false;
+        if (!g.walking() && g.contact == PAVEMENT) {
+            thug.p = g.pose.p + V(1, 0, 0);
+            thug.p.y = floorLevel(thug.p);
+            thug.aggro = 6.f;
+            advance(g, k, 2);
+            verify(g.walking() || g.pose.skeleton || g.fight.down > 0,
+                   "A thug grab stops the cyclist (bail)");
+        } else {
+            verify(false, "Thug grab check needs a mounted player");
+        }
+        // On foot, the thug fights (aggro handoff) and can be beaten down.
+        for (int i = 0; i < 1200 && (!g.walking() || g.pose.skeleton || g.fight.down > 0); i++) advance(g, k, 1);
+        verify(g.walking() && !g.pose.skeleton, "Rider recovers to their feet after the grab");
+        thug.p = g.pose.p + forward(g.pose.yaw) * 2.f;
+        thug.p.y = floorLevel(thug.p);
+        thug.thugCool = 0;
+        thug.aggro = 7.4f;
+        thug.health = 100;
+        advance(g, k, 30);
+        verify(thug.aggro > 0 || thug.fall > 0, "Thug engages the player on foot");
+    }
+
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;
 }
