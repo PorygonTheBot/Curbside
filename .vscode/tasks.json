@@ -1,10 +1,47 @@
 {
-    // Curbside is a Linux/X11/OpenGL program, so it builds inside WSL with make.
+    // Windows builds natively with MSVC through build.bat; the WSL tasks
+    // build the Linux/X11 version with make.
     "version": "2.0.0",
     "options": {
         "cwd": "${workspaceFolder}"
     },
     "tasks": [
+        {
+            "label": "Build (Windows)",
+            "type": "shell",
+            "command": "cmd",
+            "args": ["/d", "/c", "build.bat"],
+            "problemMatcher": "$msCompile",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Test (Windows)",
+            "type": "shell",
+            "command": "cmd",
+            "args": ["/d", "/c", "build.bat", "test"],
+            "problemMatcher": "$msCompile",
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Run (Windows)",
+            "type": "shell",
+            "command": "cmd",
+            "args": ["/d", "/c", "build.bat", "run"],
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "Clean (Windows)",
+            "type": "shell",
+            "command": "cmd",
+            "args": ["/d", "/c", "build.bat", "clean"],
+            "problemMatcher": []
+        },
         {
             "label": "Build (WSL)",
             "type": "shell",
@@ -14,10 +51,7 @@
                 "base": "$gcc",
                 "fileLocation": ["relative", "${workspaceFolder}"]
             },
-            "group": {
-                "kind": "build",
-                "isDefault": true
-            }
+            "group": "build"
         },
         {
             "label": "Test (WSL)",

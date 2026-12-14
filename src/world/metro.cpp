@@ -5,19 +5,20 @@
 GeoReader::GeoReader() {
     unsigned word = 0;
     int bits = 0;
-    for (auto s = nycData; *s && *s != '='; ++s) {
-        int c = *s;
-        word = (word << 6) + (c >= 'a'   ? c - 'a' + 26
-                              : c >= 'A' ? c - 'A'
-                              : c >= '0' ? c - '0' + 52
-                              : c == '+' ? 62
-                                         : 63);
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            data.push_back((word >> bits) & 255u);
+    for (auto chunk = nycData; *chunk; ++chunk)
+        for (auto s = *chunk; *s && *s != '='; ++s) {
+            int c = *s;
+            word = (word << 6) + (c >= 'a'   ? c - 'a' + 26
+                                  : c >= 'A' ? c - 'A'
+                                  : c >= '0' ? c - '0' + 52
+                                  : c == '+' ? 62
+                                             : 63);
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                data.push_back((word >> bits) & 255u);
+            }
         }
-    }
 }
 
 string GeoReader::name() {

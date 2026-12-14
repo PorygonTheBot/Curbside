@@ -12,5 +12,6 @@
 // data.cityofnewyork.us/d/enfh-gkve   Parks Properties
 // data.cityofnewyork.us/d/uvpi-gqnh   2015 Tree Census
 // data.ny.gov/d/i9wp-a4ja            MTA Subway Entrances & Exits
-// Base64 payload decoded by GeoReader (world/metro).
-extern const char nycData[];
+// Base64 payload decoded by GeoReader (world/metro), split into a
+// null-terminated list of chunks.
+extern const char* const nycData[];

@@ -54,7 +54,7 @@ uniform sampler2DShadow lightTex,motionTex;
 uniform sampler2D noiseTex,mirrorTex;
 uniform int reflecting;
 float sat(float q){return clamp(q,0.,1.);}
-float noise2(vec2 p){return texture(noiseTex,p/256.).r;}
+float texNoise(vec2 p){return texture(noiseTex,p/256.).r;}
 float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
 float shadows(sampler2DShadow tex,mat4 proj,vec3 q,float bias,float px){
     vec3 u=(proj*vec4(q,1)).xyz*.5+.5;
@@ -90,7 +90,7 @@ void main(){
         float moving=fract((x-time*2.6)*.044);
         vec3 band=mix(vec3(.975,.28,.05),vec3(.09,.875,.876),step(.5,moving));
         float mask=smoothstep(.42,.46,abs(fract(x*.83+p.y*1.9-time*3.)-.5));
-        frag=vec4(mix(band,vec3(.084,.09,.095),mask)*(.76+.23*noise2(floor(uv*23.))),1);return;
+        frag=vec4(mix(band,vec3(.084,.09,.095),mask)*(.76+.23*texNoise(floor(uv*23.))),1);return;
     }
     if(mat>=21&&mat<=24){
         vec2 uv2=vec2(dot(p.xz,vec2(N.z,-N.x)),p.y);
@@ -98,17 +98,17 @@ void main(){
         float span=mat==21?2.53:mat==22?1.94:1.66;
         vec2 a=vec2(uv2.x/span,(p.y-4.53)/floorH);
         vec2 b=fract(a); vec2 q=abs(b-.5);
-        float room=noise2(floor(a)+.5);
+        float room=texNoise(floor(a)+.5);
         float glass=(mat==21?.233:mat==22?.316:.444);
         float sill=(mat==21?.326:mat==22?.363:.411);
         float v=max((q.x-glass)*span,(q.y-sill)*floorH);
         if(mat==21){
             vec2 br=uv2*vec2(3.47,8.67);br.x+=.5*mod(floor(br.y),2.);
-            c*=.862+.23*noise2(floor(br)+.5)+.17*seam(br,.063)*(1.-smoothstep(15.,57.,dist));
+            c*=.862+.23*texNoise(floor(br)+.5)+.17*seam(br,.063)*(1.-smoothstep(15.,57.,dist));
         }else if(mat==22){
-            c*=.96+.06*noise2(uv2*vec2(1.4,.29))+.12*step(.429,q.x)-.16*step(.307,q.x)*step(q.x,.38);
+            c*=.96+.06*texNoise(uv2*vec2(1.4,.29))+.12*step(.429,q.x)-.16*step(.307,q.x)*step(q.x,.38);
         }else if(mat==23)c*=vec3(.55,.66,.78);
-        else c*=.869+.14*noise2(floor(uv2*vec2(.5,1.6))+.5);
+        else c*=.869+.14*texNoise(floor(uv2*vec2(.5,1.6))+.5);
         c*=1.-.21*smoothstep(.456,.5,q.y);
         if(p.y<4.52){
             vec2 g=fract(vec2(uv2.x/1.9,p.y/4.63))-.5;
@@ -117,9 +117,9 @@ void main(){
         }
         float edge=clamp(fwidth(v)*.6,.008,.16);
         vec3 r=reflect(-V,N);
-        float city=.24*noise2(floor(r.xz*16.+uv2.x*.006)+.5);
+        float city=.24*texNoise(floor(r.xz*16.+uv2.x*.006)+.5);
         vec3 gls=mix(vec3(.095,.149,.209),vec3(.453,.62,.765),smoothstep(.05,.48,r.y-city));
-        gls+=.084*noise2(uv2*.25+r.xz*4.)+.09*(room-.58);
+        gls+=.084*texNoise(uv2*.25+r.xz*4.)+.09*(room-.58);
         if(mat!=23)gls*=.82;
         gls*=1.-.44*(1.-smoothstep(.0,.018,abs(b.y-.5)))*step(dist,103.);
         if(room>.738)gls=mix(gls,vec3(.835,.754,.54),room>.951?.89:.35);
@@ -131,35 +131,35 @@ void main(){
         vec2 led=vec2(dot(p.xz,vec2(N.z,-N.x)),p.y)*3.5;
         float fade=1.-smoothstep(.14,.68,max(fwidth(led.x),fwidth(led.y)));
         vec2 e=abs(fract(led)-.5);
-        c*=.94+fade*(.16*noise2(floor(led)+.5)-.05-.19*smoothstep(.39,.5,max(e.x,e.y)));
+        c*=.94+fade*(.16*texNoise(floor(led)+.5)-.05-.19*smoothstep(.39,.5,max(e.x,e.y)));
         frag=vec4(c,1.);return;
     }else if(mat==1){
 
         vec2 q=uv*vec2(2.56,5.1);
         q.x+=.5*mod(floor(q.y),2.);
         float mortar=seam(q,.042)*(1.-smoothstep(13.,42.,dist));
-        c*=.86+.23*noise2(floor(q)+.5)+.145*(noise2(uv*22.)-.5);
+        c*=.86+.23*texNoise(floor(q)+.5)+.145*(texNoise(uv*22.)-.5);
         c=mix(c,vec3(.75,.623,.526),mortar*.52);
-        c*=.84+.22*noise2(uv*1.53);
+        c*=.84+.22*texNoise(uv*1.53);
     }else if(mat==2){
-        float v=noise2(uv*.47),b=noise2(uv*3.35),g=noise2(uv*143.);
-        c*=.736+.23*v+.21*b+.43*(g-.5)+.2*(noise2(uv*31.)-.5);
+        float v=texNoise(uv*.47),b=texNoise(uv*3.35),g=texNoise(uv*143.);
+        c*=.736+.23*v+.21*b+.43*(g-.5)+.2*(texNoise(uv*31.)-.5);
         c*=1.-.088*seam(uv/5.2,.0026);
         c*=.87+.13*smoothstep(0.,1.5,abs(abs(uv.x)-5.71));
         gloss=.041+.069*v;
     }else if(mat==3||mat==4){
-        c*=.816+noise2(uv*.69)*.167+noise2(uv*10.)*.14+.17*(noise2(uv*111.)-.5);
+        c*=.816+texNoise(uv*.69)*.167+texNoise(uv*10.)*.14+.17*(texNoise(uv*111.)-.5);
         if(mat==4){
             vec2 q=uv/1.67;
-            c*=.93+.11*noise2(floor(q)+.5);
+            c*=.93+.11*texNoise(floor(q)+.5);
             c*=1.-.36*seam(q,.006)-.06*seam(q,.018);
         }
         gloss=.032;
     }else if(mat==5){
         vec3 r=reflect(-V,N);
-        float k=step(noise2(r.xz*18.),r.y*1.9+.24);
+        float k=step(texNoise(r.xz*18.),r.y*1.9+.24);
         c=mix(c,c*vec3(.82,1.06,1.2)+vec3(.18,.22,.28),.12+k*.45);
-        c+=.07*noise2(r.xy*12.);gloss=.58;shine=75.;
+        c+=.07*texNoise(r.xy*12.);gloss=.58;shine=75.;
     }else if(mat==6){
         gloss=.56;shine=50.;
         vec3 r=reflect(-V,N);
@@ -167,7 +167,7 @@ void main(){
         c+=vec3(.14,.15,.17)*smoothstep(.43,.79,r.y);
     }else if(mat==16||mat==17){
         vec3 r=reflect(-V,N);
-        float city=step(.53,noise2(floor(r.xz*13.)+.37));
+        float city=step(.53,texNoise(floor(r.xz*13.)+.37));
         float band=smoothstep(-.15,.09,r.y-.14*city);
         float skyLine=smoothstep(.065,.32,r.y-.12*city);
         vec3 reflected=mix(vec3(.064,.078,.115),vec3(.34,.434,.57),band);
@@ -182,13 +182,13 @@ void main(){
         }
     }else if(mat==7){
         vec2 q=uv*vec2(2.3,37.);
-        c*=.84+.21*noise2(q)+.12*noise2(uv*5.)-.28*seam(uv*vec2(.76,2.1),.009);
+        c*=.84+.21*texNoise(q)+.12*texNoise(uv*5.)-.28*seam(uv*vec2(.76,2.1),.009);
         gloss=.041;
     }else if(mat==8||mat==18){
         frag=vec4(c*(mat==18?1.25:1.12),1);return;
     }else if(mat==9||mat==10||mat==20){
         vec2 u=p.xz;
-        vec2 ripple=vec2(noise2(u*3.6+time*.67),noise2(u*6.5-time*.68))-.5;
+        vec2 ripple=vec2(texNoise(u*3.6+time*.67),texNoise(u*6.5-time*.68))-.5;
         ripple+=.21*(vec2(sin(p.z*38.+time*3.),cos(p.x*23.-time*2.)));
         vec4 rp=reflectVP*vec4(p,1);
         vec2 tc=rp.xy/rp.w*.5+.5;
@@ -197,20 +197,20 @@ void main(){
         vec3 tint=mat==10?vec3(.13,.55,.57):vec3(.19,.24,.31);
         float highlight=pow(sat(dot(reflect(-sun,normalize(N+vec3(ripple.x,0,ripple.y)*.32)),V)),144.);
         if(mat==20){
-            float wave=sin(u.x*1.7+noise2(u*.57+time*.21)*6.+time*1.4)+sin(u.y*2.04-time);
+            float wave=sin(u.x*1.7+texNoise(u*.57+time*.21)*6.+time*1.4)+sin(u.y*2.04-time);
             refl=texture(mirrorTex,clamp(tc+vec2(wave*.011,ripple.y*.071),.002,.998)).rgb;
             vec3 river=mix(vec3(.105,.362,.46),refl,.24+.37*f);
-            river+=.085*wave+.35*highlight+.44*smoothstep(1.68,2.,wave)*noise2(2.*u);
+            river+=.085*wave+.35*highlight+.44*smoothstep(1.68,2.,wave)*texNoise(2.*u);
             frag=vec4(mix(river,vec3(.68,.76,.83),smoothstep(90.,310.,dist)),1);return;
         }
         vec3 water=mix(tint,refl,mat==9?.4+.48*f:.26+.51*f);
         frag=vec4(water+.55*highlight+.041*ripple.x,mat==9?.92:.99);return;
     }else if(mat==12||mat==13){
-        c*=.967+.073*noise2(uv*305.);gloss=mat==13?.071:.023;
+        c*=.967+.073*texNoise(uv*305.);gloss=mat==13?.071:.023;
     }else if(mat==14||mat==15){
-        c*=.78+.32*noise2(uv*6.);
+        c*=.78+.32*texNoise(uv*6.);
     }else if(mat==19){
-        float k=noise2(uv*43.);
+        float k=texNoise(uv*43.);
         if(abs(N.y)>.79&&k<.145)discard;
         c*=.923+.135*k;
     }
