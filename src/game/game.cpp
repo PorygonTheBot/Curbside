@@ -90,7 +90,7 @@ void Game::rideMotorcycle(const Input& in) {
     bool frontBrake = in.held[BAR], rearLift = frontBrake && !inAir;
     bool frontLift = in.held[SPACE] && !in.down() && !frontBrake && !inAir;
     float speed = dot(velocity, c.facingDir()), start = speed;
-    float top = (sport ? 44.8f : cruise ? 34.7f : 41.1f) + (tucked ? 3.6f : 0);
+    float top = (sport ? 48.f : cruise ? 36.4f : 43.6f) + (tucked ? 4.f : 0);
     float drive = (sport ? 13.8f : cruise ? 10.8f : 12.9f);
     float grip = wet(pose.p) ? .72f : 1.f;
     float power = drive * grip * (1 - .42f * limit(abs(speed) / top));
@@ -917,8 +917,9 @@ void Game::drive(const Input& in) {
     // (abs(speed)*.087) capped every car near 60-70 mph no matter the
     // nominal top. Quieter drag below 30 m/s, quadratic above, and much
     // higher geared tops: ~100 mph coupe, ~85 sedan/patrol/wagon,
-    // ~65 van. Damage progressively cuts power and top speed.
-    float topBase = sport ? 47.f : truck ? 30.f : 39.f;
+    // ~72 van; issue #22 lifted the tops again so sixth gear is reached.
+    // Damage progressively cuts power and top speed.
+    float topBase = sport ? 53.f : truck ? 32.f : 44.f;
     float top = topBase * mix(.45f, 1.f, c.damageFactor());
     float gas = (sport ? 13.2f : truck ? 8.1f : 10.6f) * c.damageFactor();
     // Speed-sensitive steering rack, shared by the bicycle model and the front hubs.

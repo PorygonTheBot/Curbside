@@ -1224,7 +1224,7 @@ int checks() {
         if (g.driving() && g.street.controlled >= 0) {
             auto& mine = g.street.cars[g.street.controlled];
             int kinds[3] = {COUPE, SEDAN, VAN};
-            float tops[3] = {47.f, 39.f, 30.f};
+            float tops[3] = {53.f, 44.f, 32.f};
             bool speedsOk = true;
             float savedDmg = mine.vehicleDamage;
             for (int t = 0; t < 3; t++) {
@@ -1244,7 +1244,7 @@ int checks() {
                 }
                 if (v < effTop * .82f) speedsOk = false;
             }
-            verify(speedsOk, "Car top speeds are reachable (coupe ~105 mph, sedan ~87, van ~67)");
+            verify(speedsOk, "Car top speeds are reachable (coupe ~118 mph, sedan ~98, van ~72)");
             mine.addDamage(12.f);
             verify(mine.vehicleDamage >= 12.f && mine.damageFactor() < .9f,
                    "Collisions and gunfire accumulate vehicle damage");
