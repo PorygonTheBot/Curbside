@@ -1,0 +1,10 @@
+/build/
+/Curbside
+curbside.log
+*.o
+*.d
+# MSVC artifacts
+*.exe
+*.ilk
+*.obj
+*.pdb

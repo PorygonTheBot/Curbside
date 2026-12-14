@@ -1,0 +1,81 @@
+#pragma once
+
+// Game modes, trick rotation, replay tape, lanes and traffic vehicles.
+
+#include <deque>
+#include <memory>
+
+#include "art/skeleton.h"
+#include "core/math.h"
+#include "game/pose.h"
+#include "vehicles/softbody.h"
+
+enum Mode { GARAGE, RIDE, PAUSED, PLAYBACK, DIRECTORY, SKYLINE };
+
+enum Contact { PAVEMENT, AIR, GRIND };
+
+struct Rotation {
+    float amount = 0, duration = 0, elapsed = 0, from = 0;
+    int direction = 0;
+    void begin(int dir, float seconds);
+    int advance(float dt);
+};
+
+// Rolling pre-roll plus the current airborne/grind sequence. Playback reads a
+// separate, immutable set of poses and never advances the live simulation.
+struct Tape {
+    std::deque<Pose> lead;
+    vector<Pose> current, last;
+    string title;
+    float read = 0, tail = 0, outPoint = 0, startTime = 0, inPoint = 0;
+    int award = 0;
+    bool recording = false;
+    void begin(float time);
+    void sample(const Pose& p);
+    void save(const Pose& p, string name, int pts);
+    float duration() const { return last.empty() ? 0 : (last.size() - 1) * step; }
+    float phase() const { return limit(read / max(.001f, duration())); }
+    Pose get() const;
+};
+
+struct Line {
+    int spins = 0, turns = 0, fronts = 0, backs = 0, bars = 0, hops = 0, locks = 0;
+    float distance = 0;
+    bool skate = false;
+    string name() const;
+    int value() const;
+};
+
+// A lane is a closed polyline with rounded junctions. The same path is used
+// for traffic movement, yielding at crossings and returning to patrol.
+struct Circuit {
+    vector<V> path;
+    vector<float> at;
+    float length = 0;
+    explicit Circuit(vector<V> corners);
+    V point(float distance) const;
+    float closest(V q) const;
+};
+
+struct LooseRide;
+
+struct Vehicle {
+    V hazard;
+    float caution = 0, stopLight = 0;
+    V p;
+    float yaw = 0, speed = 0, wheel = 0, dist = 0, cruise = 0, brake = 0;
+    int kind = TAXI, track = -1, merge = -1;
+    Rig rig;
+    bool stolen = false, chasing = false, driven = true;
+    int officer = -1;
+    float door = 0, doorSide = -1, redeploy = 0;
+    float planTime = 0, stuck = 0;
+    V waypoint;
+    std::shared_ptr<LooseRide> spill;
+    std::shared_ptr<const LoosePose> fallen;
+    float halfWidth() const { return motorbike(kind) ? (spill ? .585f : .344f) : .942f; }
+    float halfLength() const { return motorbike(kind) ? 1.034f : 2.24f; }
+    V facingDir() const { return forward(yaw); }
+    bool occupied() const { return driven && (track >= 0 || chasing || merge >= 0); }
+    void place(const Circuit& lane);
+};

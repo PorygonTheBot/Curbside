@@ -1,0 +1,48 @@
+{
+    // Curbside is a Linux/X11/OpenGL program, so it builds inside WSL with make.
+    "version": "2.0.0",
+    "options": {
+        "cwd": "${workspaceFolder}"
+    },
+    "tasks": [
+        {
+            "label": "Build (WSL)",
+            "type": "shell",
+            "command": "wsl",
+            "args": ["make", "-j"],
+            "problemMatcher": {
+                "base": "$gcc",
+                "fileLocation": ["relative", "${workspaceFolder}"]
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Test (WSL)",
+            "type": "shell",
+            "command": "wsl",
+            "args": ["make", "-j", "test"],
+            "problemMatcher": {
+                "base": "$gcc",
+                "fileLocation": ["relative", "${workspaceFolder}"]
+            },
+            "group": "test"
+        },
+        {
+            "label": "Run (WSL, GPU)",
+            "type": "shell",
+            "command": "wsl",
+            "args": ["GALLIUM_DRIVER=d3d12", "make", "-j", "run"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Clean (WSL)",
+            "type": "shell",
+            "command": "wsl",
+            "args": ["make", "clean"],
+            "problemMatcher": []
+        }
+    ]
+}

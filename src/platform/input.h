@@ -1,0 +1,70 @@
+#pragma once
+
+// Keyboard and mouse state.
+
+#include "core/math.h"
+#include "platform/x11.h"
+
+// X11/GLX is the only required platform layer. Repeated key events are
+// separated from the rising edge so a tap is reliable even at a low frame rate.
+enum Key {
+    W,
+    S,
+    A,
+    D,
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT,
+    SPACE,
+    Q,
+    E,
+    F,
+    B,
+    BAR,
+    REPLAY,
+    BOOST,
+    RESET,
+    CAM,
+    ENTER,
+    ESCAPE,
+    PAUSE,
+    MUTE,
+    MUSIC,
+    FULL,
+    HELP,
+    CLICK,
+    FOOT_KEY,
+    BMX_KEY,
+    BOARD_KEY,
+    SWAP,
+    GRAB,
+    REAR,
+    ORBIT,
+    PUNCH,
+    KICK,
+    GUARD,
+    BAIL,
+    MOTO_KEY,
+    SPOTS,
+    LOOK_UP,
+    ARCADE_KEY,
+    BLOOD_KEY,
+    SKYLINE_KEY,
+    KEY_COUNT
+};
+
+struct Input {
+    bool held[KEY_COUNT] = {}, tap[KEY_COUNT] = {};
+    int mx = -1, my = -1;
+    bool up() const { return held[W] || held[UP]; }
+    bool down() const { return held[S] || held[DOWN]; }
+    int steer() const { return int(held[D] || held[RIGHT]) - int(held[A] || held[LEFT]); }
+    void consume() { std::fill(tap, tap + KEY_COUNT, false); }
+    void clear() {
+        consume();
+        std::fill(held, held + KEY_COUNT, false);
+    }
+};
+
+int lookup(KeySym k);
