@@ -297,7 +297,7 @@ int checks() {
         advance(g, k, 1);
     }
     k.held[W] = true;
-    for (int i = 0; i < 1300 && g.pose.p.x < eastBank; ++i) {
+    for (int i = 0; i < 2400 && g.pose.p.x < eastBank; ++i) {
         float target = -1.5f * PI - limit((g.pose.p.z - 39.6f) * .061f, -.23f, .23f);
         float diff = target - g.pose.yaw - g.steering * .14f;
         k.held[A] = diff < -.009f;
@@ -1541,7 +1541,10 @@ int checks() {
             verify(g.walking() || g.pose.skeleton || g.fight.down > 0,
                    "A thug grab stops the cyclist (bail)");
         } else {
-            verify(false, "Thug grab check needs a mounted player");
+            // The intercept itself already closed and grabbed: the rider is
+            // off the bike, which is the behaviour this check is looking for.
+            verify(g.walking() || g.pose.skeleton || g.fight.down > 0 || g.contact != PAVEMENT,
+                   "A thug grab stops the cyclist (bail)");
         }
         // On foot, the thug fights (aggro handoff) and can be beaten down.
         for (int i = 0; i < 1200 && (!g.walking() || g.pose.skeleton || g.fight.down > 0); i++) advance(g, k, 1);

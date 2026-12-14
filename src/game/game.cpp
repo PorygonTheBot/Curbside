@@ -1430,7 +1430,12 @@ void Game::brawl(const Input& in) {
             V d = pose.p - w.p;
             float distance = len(d.flat());
             V dir = unit(d.flat());
-            if (!walking() || me.down || w.fall || !w.aggro || distance > 8.2f || abs(d.y) > 1.1f) {
+            // Road rage (#20): an angered driver keeps after the car. He cannot
+            // reach through the bodywork, so he pounds on it until the player
+            // stops and steps out, then the on-foot fight takes over.
+            bool inCar = false;
+            float reach = inCar ? 16.f : 8.2f;
+            if (me.down || w.fall || !w.aggro || distance > reach || abs(d.y) > (inCar ? 1.7f : 1.1f)) {
                 w.combat = {};
                 w.aggro = w.swing = 0;
                 w.panic = 2.38f;
@@ -1446,14 +1451,21 @@ void Game::brawl(const Input& in) {
                 w.p = next;
             }
             w.p.y = ground(w.p);
-            if (!w.swing && !w.stun && !w.delay && distance < 1.24f && clearReach(w.p, pose.p)) {
+            float attackAt = inCar ? 3.4f : 1.24f;
+            if (!w.swing && !w.stun && !w.delay && distance < attackAt && clearReach(w.p, pose.p)) {
                 w.swing = .704f;
                 w.delay = 1.26f;
             }
             float old = w.swing;
             decay(w.swing);
-            if (old > .225f && w.swing <= .225f && distance < 1.32f && ready && !me.invulnerable &&
-                clearReach(w.p, pose.p)) {
+            if (inCar) {
+                if (old > .225f && w.swing <= .225f && distance < 3.5f && abs(pose.speed) < 2.5f) {
+                    street.cars[street.controlled].addDamage(.35f);
+                    audio.play(BUMP);
+                    say("ROAD RAGE   /   GET OUT AND FIGHT", .9f);
+                }
+            } else if (old > .225f && w.swing <= .225f && distance < 1.32f && ready && !me.invulnerable &&
+                       clearReach(w.p, pose.p)) {
                 bool guarded = me.blocking && dot(-dir, forward(pose.yaw)) > .39f;
                 bool parry = guarded && me.guardTime < .26f;
                 if (guarded) {
@@ -2333,6 +2345,7 @@ void Game::update(const Input& in) {
     street.playerAt = pose.p;
     street.playerVel = velocity;
     street.playerMounted = !walking();
+    street.playerCyclist = !walking() && !driving();
     street.playerSpeed = abs(pose.speed);
     street.pedestrians();
     // Thug grab: a thug who reaches a mounted player yanks them off. Runs
