@@ -22,11 +22,17 @@ jobs:
           ref: main
           fetch-depth: 1
 
+      # windows-latest does not expose a VS generator to CMake reliably;
+      # put cl.exe on PATH and use Ninja, matching build.bat's preference.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Configure (x64, MSVC)
-        run: cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
+        run: cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build/windows --config Release
+        run: cmake --build build/windows
 
       - name: Headless simulation checks
         run: .\CurbsideCLI.exe --test
