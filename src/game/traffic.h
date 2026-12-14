@@ -33,6 +33,10 @@ struct Civilian {
     bool injured = false, carried = false;
     int medic = -1;
     float down = 0;
+    // Thugs (issue #4): designated hostiles who intercept cyclists.
+    bool thug = false;
+    float thugCool = 0;   // seconds before this thug can menace again
+    V thugGoal;           // intercept point ahead of the cyclist
 };
 
 bool solidCar(V p, float yaw, const Chassis* shape = nullptr);

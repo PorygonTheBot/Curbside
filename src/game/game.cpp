@@ -2133,7 +2133,26 @@ void Game::update(const Input& in) {
         bail(velocity, V{}, max(6.25f, len(velocity)), true);
     street.streamCity(pose.p);
     street.traffic(pose);
+    street.playerAt = pose.p;
+    street.playerVel = velocity;
+    street.playerMounted = !walking();
+    street.playerSpeed = abs(pose.speed);
     street.pedestrians();
+    // Thug grab: a thug who reaches a mounted player yanks them off. Runs
+    // before brawl(), which would otherwise clear aggro while mounted.
+    if (!walking() && !driving() && !pose.skeleton && contact == PAVEMENT) {
+        for (auto& w : street.people) {
+            if (!w.thug || w.fall || w.thugCool > 0) continue;
+            if (len((w.p - pose.p).flat()) < 1.6f && abs(w.p.y - pose.p.y) < 1.4f) {
+                V dir = unit((pose.p - w.p).flat());
+                w.aggro = 6.f;
+                w.thugCool = 9.f;
+                bail(dir * 3.4f, -dir, 3.4f);
+                say("THUG   /   STOPPED!", 1.6f);
+                break;
+            }
+        }
+    }
     brawl(in);
     mercy -= step;
     if (in.tap[SPACE] && !motorized() && !pose.skeleton) hopBuffer = .145f;

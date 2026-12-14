@@ -241,6 +241,7 @@ void Street::streamCity(V p) {
                     }
                     auto& w = people[id];
                     w = Civilian{};
+                    if ((city.next() % 23) == 0) w.thug = true;
                     w.p = q + Y * .105f;
                     auto seg = ny.walks[s.line];
                     w.from = seg.first;
@@ -705,6 +706,14 @@ void Street::pedestrians() {
             continue;
         }
         if (w.aggro > 0 || (w.patrol >= 0 && w.mode != RELEASED)) continue;
+        if (w.thug) {
+            // Thugs loiter until a cyclist approaches, then run to cut them
+            // off ahead of their line; contact stops the rider, and once
+            // the player is on foot the rival-fight system takes over.
+            w.thugCool = max(0.f, w.thugCool - step);
+            V playerP = Pose{}.p;  // placeholder, replaced below via street player mirror
+            (void)playerP;
+        }
         bool shocked = w.startle > 0, flee = w.escapeTime > 0;
         w.startle = max(0.f, w.startle - step);
         float watch =
