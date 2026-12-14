@@ -781,10 +781,12 @@ void Game::carImpact(V point, V normal, float closing, int other) {
             severity *= .26f;
         else {
             severity *= target.kind == VAN ? .94f : .79f;
+            target.addDamage(limit((closing - 2.2f) * .95f, 0.f, 22.f));
             load(target, -normal, closing * (car.kind == VAN ? .99f : .79f));
             target.rig.drift -= normal * min(9.7f, closing * .36f);
         }
     }
+    car.addDamage(limit((closing - 2.2f) * 1.15f, 0.f, 26.f));
     car.rig.yawKick = load(car, normal, severity);
     impact = .27f;
     audio.play(closing > 6.6f ? CRUNCH : BUMP);
@@ -806,13 +808,20 @@ void Game::drive(const Input& in) {
     auto& c = street.cars[street.controlled];
     float speed = dot(velocity, c.facingDir()), dt = step;
     bool sport = c.kind == COUPE, truck = c.kind == VAN, slide = in.held[SPACE];
-    float top = sport ? 34 : truck ? 21.5f : 28.8f;
-    float gas = sport ? 12.56f : truck ? 7.3f : 9.82f;
+    // Issue #1: top speeds are now reachable. The old linear drag
+    // (abs(speed)*.087) capped every car near 60-70 mph no matter the
+    // nominal top. Quieter drag below 30 m/s, quadratic above, and much
+    // higher geared tops: ~100 mph coupe, ~85 sedan/patrol/wagon,
+    // ~65 van. Damage progressively cuts power and top speed.
+    float topBase = sport ? 47.f : truck ? 30.f : 39.f;
+    float top = topBase * mix(.45f, 1.f, c.damageFactor());
+    float gas = (sport ? 13.2f : truck ? 8.1f : 10.6f) * c.damageFactor();
     // Speed-sensitive steering rack, shared by the bicycle model and the front hubs.
     float rate = mix(2.22f, 1.18f, limit(abs(speed) / top));
     float rack = atanf(2 * axle * rate * steering / max(7.6f, abs(speed)));
     c.rig.state.steer = rack;
     float turn = (speed * tanf(rack) / (2 * axle) * (slide ? 1.36f : 1.f) + c.rig.yawKick) * dt;
+    if (c.vehicleDamage > 62.f) turn += sinf(now * 11.f + pose.p.x) * .011f * dt;
     c.rig.yawKick *= expf(-3.85f * dt);
     float yaw = pose.yaw + turn;
     if (!solidCar(pose.p, yaw)) pose.yaw = yaw;
@@ -821,7 +830,8 @@ void Game::drive(const Input& in) {
     if (in.up()) speed += (speed < 0 ? 21 : gas) * dt;
     if (in.down()) speed -= (speed > 0 ? 22 : 6.68f) * dt;
     speed -= 9.2f * slopeAngle(pose.p, f) * dt;
-    float drag = (in.up() || in.down() ? .11f : 1.92f) + abs(speed) * .087f + (slide ? 14 : 0);
+    float drag = (in.up() || in.down() ? .11f : 1.92f) + abs(speed) * (abs(speed) > 30.f ? .055f : .028f) +
+                 speed * speed * .0009f + (slide ? 14 : 0);
     speed = sign(speed) * max(0.f, abs(speed) - drag * dt);
     speed = limit(speed, -9.f, top);
     float skid = dot(velocity, r) * expf(-grip * dt);
@@ -1147,6 +1157,8 @@ void Game::updateArcade(const Input& in) {
             } else {
                 c.brake = max(c.brake, .85f);
                 c.speed *= .68f;
+                c.addDamage(9.f);
+                a.hit = true;
             }
         }
         a.spark = part < 1;

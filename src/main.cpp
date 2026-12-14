@@ -93,7 +93,9 @@ int main(int argc, char** argv) {
         Pose display = game.displayPose();
         audio.speed = limit(abs(display.speed) / 14);
         audio.grind = display.grind;
-        audio.sportEngine = display.travel == MOTO ? motorPitch(display.speed) : 0.f;
+        audio.sportEngine = display.travel == MOTO ? motorPitch(display.speed)
+                              : display.travel == DRIVER ? carPitch(display.speed, display.vehicleType)
+                                                         : 0.f;
         audio.motor = display.travel == DRIVER ? .07f + abs(display.speed) / 35.f : 0;
         audio.rev = keys.up() ? 1.f : 0.f;
         audio.skidding = display.travel == MOTO && display.braking     ? .46f * limit(abs(display.speed) / 15)

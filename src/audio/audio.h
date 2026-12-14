@@ -14,6 +14,28 @@
 // freewheeling over the ramps while motorPitch supplies the engine note.
 int motorGear(float speed);
 
+// Car gearing (issue #1): five forward gears plus reverse. Redlines are
+// per-body so a fast coupe's tach reads differently from a van's.
+inline int carGear(float speed, int kind) {
+    constexpr float fast[] = {9.f, 17.f, 26.f, 36.f, 47.f};
+    constexpr float slow[] = {7.f, 13.f, 20.f, 28.f, 37.f};
+    const float* redline = (kind == 4 || kind == 6) ? fast : slow;  // COUPE / PATROL
+    if (speed < -.1f) return 0;
+    int gear = 1;
+    for (int i = 0; i < 5; i++)
+        if (speed > redline[i]) gear++;
+    return gear;
+}
+
+inline float carPitch(float speed, int kind) {
+    constexpr float fast[] = {9.f, 17.f, 26.f, 36.f, 47.f, 54.f};
+    constexpr float slow[] = {7.f, 13.f, 20.f, 28.f, 37.f, 44.f};
+    const float* redline = (kind == 4 || kind == 6) ? fast : slow;
+    int gear = carGear(speed, kind);
+    if (gear == 0) return .35f;
+    return .12f + .88f * limit(abs(speed) / redline[gear - 1]);
+}
+
 inline float motorPitch(float speed) {
     constexpr float redline[] = {10.3f, 16.1f, 22.8f, 30.6f, 39.2f, 49.f};
     return .12f + .88f * limit(abs(speed) / redline[motorGear(speed) - 1]);
