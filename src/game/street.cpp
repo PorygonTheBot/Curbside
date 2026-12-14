@@ -549,7 +549,7 @@ bool Street::dispatchOnFoot(int carIndex, V target) {
     Civilian& w = people[c.officer];
     w = Civilian{};
     // An armoured van drops a SWAT officer: tougher and carrying a rifle.
-    if (c.kind == VAN && c.chasing) {
+    if (c.swat) {
         w.swat = true;
         w.health = 190.f;
         w.fire = .5f;
@@ -589,9 +589,10 @@ void Street::snapshot(Pose& p) const {
                            0,
                            c.occupied(),
                            c.fallen});
+        p.scene.back().swat = c.swat;
     }
     for (auto& w : people)
-        if (w.mode != SEATED && len(w.p - p.p) < 58)
+        if (w.mode != SEATED && len(w.p - p.p) < 58) {
             p.scene.push_back({w.p,
                                w.yaw,
                                w.phase,
@@ -606,6 +607,8 @@ void Street::snapshot(Pose& p) const {
                                false,
                                {},
                                w.fall > 0 ? w.helmet : -1});
+            p.scene.back().thug = w.thug;
+        }
     // Crews and stretchers are drawn from the unit state; they never collide.
     for (int u = 0; u < Ems::units; u++) {
         const auto& m = ems.unit[u];
@@ -744,13 +747,26 @@ void Street::pedestrians() {
             continue;
         }
         if (w.aggro > 0 || (w.patrol >= 0 && w.mode != RELEASED)) continue;
+        bool hunt = false;
         if (w.thug) {
             // Thugs loiter until a cyclist approaches, then run to cut them
             // off ahead of their line; contact stops the rider, and once
             // the player is on foot the rival-fight system takes over.
             w.thugCool = max(0.f, w.thugCool - step);
-            V playerP = Pose{}.p;  // placeholder, replaced below via street player mirror
-            (void)playerP;
+            V toRider = playerAt - w.p;
+            float gap = len(toRider.flat());
+            if (w.thugCool <= 0 && playerCyclist && playerSpeed > 1.5f && gap < 28.f && gap > 1.1f) {
+                // Cut the line: aim where the rider will be, not where they are.
+                hunt = true;
+                w.startle = w.idle = w.escapeTime = 0;
+                w.panic = 2.4f;
+                w.to = playerAt + capped(playerVel.flat() * .55f, 7.f);
+                w.from = w.p;
+                w.waypoint = w.to;
+                w.planTime = 0;
+            } else if (w.thugCool <= 0 && !playerCyclist && gap < 9.f && w.fall <= 0.f && !w.aggro) {
+                w.aggro = 6.f;  // dismounted: square up and fight
+            }
         }
         bool shocked = w.startle > 0, flee = w.escapeTime > 0;
         w.startle = max(0.f, w.startle - step);
@@ -772,7 +788,7 @@ void Street::pedestrians() {
         w.witness = false;
         w.escapeTime = max(0.f, w.escapeTime - step);
         w.planTime -= step;
-        if (len((w.to - w.from).flat()) < 2.5f && !flee) {
+        if (len((w.to - w.from).flat()) < 2.5f && !flee && !hunt) {
             if (!newWalk(w, unit((w.from - w.to).flat()))) {
                 w.idle = .8f;
                 w.combat.stride = 0;
@@ -797,7 +813,10 @@ void Street::pedestrians() {
             course = unit(away + course * .48f + rightOf(away) * ((w.id % 5 - 2) * .103f));
         }
         float pace = w.speed * (w.panic > 0 ? 3.21f : 1);
-        if (w.planTime < 0 || len((w.waypoint - w.p).flat()) < .21f) {
+        if (hunt) {
+            w.waypoint = w.to;
+            w.planTime = 0.f;
+        } else if (w.planTime < 0 || len((w.waypoint - w.p).flat()) < .21f) {
             float best = -1e6f;
             int side = (w.id & 1) ? 1 : -1;
             // Check a short fan of candidate paths. A clear first path
@@ -852,7 +871,7 @@ void Street::pedestrians() {
         float alignment = limit(dot(dir, forward(w.yaw)) * 1.4f);
         V next = w.p + dir * (step * pace * alignment);
         float travel = 0;
-        if (walkway(next)) {
+        if (walkway(next) || (hunt && !hardObstacle(next, .32f) && ny.land(next))) {
             travel = len((next - w.p).flat());
             w.p = next;
             w.p.y = floorLevel(next);

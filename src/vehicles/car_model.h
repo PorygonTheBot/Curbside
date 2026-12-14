@@ -79,4 +79,4 @@ template <class BuildMesh> void instance(VehiclePart& source, BuildMesh build, c
 }
 
 void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase = false, bool braking = false,
-         float distance = 0, float door = 0);
+         float distance = 0, float door = 0, bool swat = false);

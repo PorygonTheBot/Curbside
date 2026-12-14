@@ -57,6 +57,7 @@ struct Street {
     // Player mirror for pedestrian AI (thugs): position, velocity, mount.
     V playerAt, playerVel;
     bool playerMounted = false;  // BMX / skate / moto / driving
+    bool playerCyclist = false;  // BMX / skate / moto only (thug targets)
     float playerSpeed = 0;
     // A collision is local, including which way traffic is moving. Opposite
     // lanes slow down to look. Drivers behind the impact brake and queue.

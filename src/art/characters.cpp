@@ -452,6 +452,11 @@ void pedestrian(const Extra& e, bool close) {
         c = color(0xe8ebee);
         pants = color(0x1d2a44);
     }
+    if (e.thug) {
+        // Street thugs read at a glance: dark jacket, red bandana.
+        c = color(0x23262e);
+        pants = color(0x17181d);
+    }
     {
         Frame shade(facing(e.p, forward(e.yaw)));
         blob(Y * .016f, e.skeleton ? .952f : .52f, .43f);
