@@ -771,6 +771,10 @@ void Game::dismount(Travel travel) {
         if (!free) continue;
         c.speed = 0;
         c.brake = .8f;
+        // The rider is walking away: the bike is now abandoned street
+        // furniture. Traffic can tow it once the player is clear (#24).
+        c.driven = false;
+        c.abandoned = .01f;
         street.controlled = -1;
         pose.p = p;
         changeTravel(travel);
@@ -803,6 +807,7 @@ void Game::enterNearest(bool motoOnly) {
     }
     c.driven = true;
     c.stolen = true;
+    c.abandoned = 0;
     c.door = 0;
     c.rig.drift = c.rig.laneOffset = {};
     c.track = c.merge = -1;
@@ -1042,6 +1047,7 @@ void Game::bail(V incoming, V normal, float strength, bool voluntary) {
             c.p = pose.p;
             c.speed = 0;
             c.driven = false;
+            c.abandoned = .01f;
             c.rig = {};
             c.brake = .45f;
             street.controlled = -1;
