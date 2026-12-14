@@ -1,5 +1,7 @@
 #include "tests/self_test.h"
 
+#include "tests/net_test.h"
+
 #include "app/frame_pacing.h"
 #include "audio/audio.h"
 #include "game/daynight.h"
@@ -1744,6 +1746,9 @@ int checks() {
         long kb = peakMemoryKiB();
         verify(kb > 512 && kb < 1024L * 1024L, "Peak memory is reported in KiB on this platform");
     }
+
+    // LAN multiplayer (issue #6): codec, session, loopback UDP, game hooks.
+    netChecks(verify);
 
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;

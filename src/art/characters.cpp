@@ -109,8 +109,20 @@ Bones riderBones(const Pose& p, int id) {
     return sk;
 }
 
+namespace {
+int tintSlot = 0;
+}
+
+V playerColor(int slot) {
+    static const uint32_t hues[] = {0x116b75, 0x2f9e6b, 0xd2493a, 0x3a6fd2, 0xe0a020,
+                                    0x8e4fc4, 0xe06aa8, 0x4fc4c0, 0x9a7a4a};
+    return color(hues[slot < 0 || slot > 8 ? 0 : slot]);
+}
+
+void riderTint(int slot) { tintSlot = slot; }
+
 void rider(const Pose& p, int id) {
-    V jeans = color(0x334357), denim = color(0x263246), jersey = color(0x116b75), stripe = color(0xffbe32);
+    V jeans = color(0x334357), denim = color(0x263246), jersey = playerColor(tintSlot), stripe = color(0xffbe32);
     V skin = color(0xb46c48), hair = color(0x2b1e22), shell = color(0x202335);
 
     Bones sk = p.skeleton ? *p.skeleton : riderBones(p, id);

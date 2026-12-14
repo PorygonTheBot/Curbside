@@ -62,7 +62,7 @@ if(WIN32)
             /fp:precise
             $<$<CONFIG:Release>:/O2 /GL>)
     endif()
-    set(CURBSIDE_LIBS opengl32 gdi32 user32 winmm psapi)
+    set(CURBSIDE_LIBS opengl32 gdi32 user32 winmm psapi ws2_32)
     set(CURBSIDE_RC ${CMAKE_CURRENT_SOURCE_DIR}/res/curbside.rc)
 
     add_executable(Curbside WIN32 src/main.cpp ${CURBSIDE_RC} $<TARGET_OBJECTS:curbside_core>)

@@ -7,6 +7,7 @@
 #include "game/pose.h"
 #include "game/records.h"
 #include "game/stops.h"
+#include "net/net.h"
 #include "render/renderer.h"
 #include "render/street_view.h"
 #include "vehicles/car_model.h"
@@ -197,6 +198,8 @@ void UI::garage(const Game& g) {
     text(string(stops[g.spot].title) + "   /   I   CHOOSE LOCATION", bx + 177, y + 727, 12.2f, lemon, signage,
          .5f, 360);
     for (int i = 0; i < 2; i++) chevron(bx + 308 + 14 * i, y + 676, 22, 1, ink);
+    text(net::lan.node.active() ? "F9   LAN   /   " + net::lan.node.status() : string("F9   LAN GAME"), bx, y + 738,
+         12.5f, lemon, signage, 0, 680);
     text("ESC   QUIT", bx, y + 760, 12.5f, sub, micro);
     text("F11   FULLSCREEN", bx + 350, y + 760, 12.5f, sub, micro, 1);
     text(string("VERSION  ") + CURBSIDE_VERSION, w - 40, h - 34, 12.5f, sub, micro, 1);
@@ -444,6 +447,7 @@ void UI::play(const Game& g) {
         }
     }
     minimap(g);
+    lanHud(g);
     if (g.districtTime > 0 || midtown(p.p)) {
         float width = min(337.f, heavy.size(g.area, 18) + 43), y = g.heat ? 122 : g.warning() ? 82 : 34;
         rect(w - 39 - width, y, width, 39, ink, .88f, 6);
@@ -589,6 +593,19 @@ void UI::minimap(const Game& g) {
         if (q.x < x || q.x > x + size || q.y < y || q.y > y + size) continue;
         circle(q, i == near ? 4.5f : 3.f, i == near ? lemon : mint, .9f, 10);
     }
+    // Other LAN players (#6), pinned to the rim when out of range.
+    if (net::lan.node.online()) {
+        float t = net::lan.now();
+        for (int s = 1; s <= net::kMaxPlayers; s++) {
+            net::Avatar a;
+            if (!net::lan.node.sample(s, t, a) || (a.flags & net::AV_HIDDEN)) continue;
+            V q = point(a.p), d = q - V(cx, cy);
+            float reach = size * .46f;
+            if (len(d) > reach) q = V(cx, cy) + d * (reach / len(d));
+            circle(q, 5.5f, ink, .9f, 12);
+            circle(q, 4.f, playerColor(s), 1, 12);
+        }
+    }
     // Player arrow (heading-up).
     V nose = {cx, cy - 9}, tailL = {cx - 6, cy + 7}, tailR = {cx + 6, cy + 7};
     triangle(nose, tailL, tailR, lemon, 1);
@@ -687,6 +704,122 @@ void UI::subwayPanel(const Game& g) {
     text("BACK", L + 612, y + 553, 14, milk, signage);
 }
 
+void UI::multiplayerPanel(const Game& g) {
+    const auto& lan = net::lan;
+    const auto& node = lan.node;
+    V blue = color(0x50a5ff);
+    float cx = w * .5f, y = h * .5f - 310, L = cx - 330;
+    rect(0, 0, w, h, ink, .52f);
+    rect(L - 10, y + 10, 684, 634, color(0x080a12), .77f, 9);
+    rect(L, y, 688, 634, ink, .99f, 9);
+    rect(L + 9, y, 670, 8, blue);
+    text("LAN MULTIPLAYER   /   SERVERLESS", L + 36, y + 30, 15, blue, micro);
+    text("PLAY TOGETHER", L + 36, y + 58, 36, milk, heavy);
+    string status = node.status().empty() ? string("SINGLE PLAYER") : node.status();
+    if (node.role() == net::Node::JOINING) status += string("   ") + "...."[size_t(int(lan.now() * 3) % 4)];
+    text(status, L + 36, y + 98, 13, node.online() ? mint : lemon, signage, 0, 600);
+    const auto& hosts = lan.hosts();
+    const char* choices[] = {node.active() ? "LEAVE   /   SINGLE PLAYER" : "SINGLE PLAYER", "HOST GAME",
+                             "JOIN LAN GAME", "JOIN BY IP", "PLAYER NAME"};
+    for (int i = 0; i < 5; i++) {
+        bool active = g.mpChoice == i;
+        float row = y + 132 + i * 42.f;
+        bool typing = (i == 3 && g.mpTyping == 2) || (i == 4 && g.mpTyping == 1);
+        rect(L + 31, row - 3, 620, 34, active ? lemon : iron, active ? 1 : .3f, 4);
+        text(choices[i], L + 48, row + 9, 14, active ? ink : milk, heavy, 0, 300);
+        string value;
+        if (i == 2) {
+            if (hosts.empty()) {
+                value = "SEARCHING THE LAN" + string("...", size_t(int(lan.now() * 2) % 4));
+            } else {
+                const auto& hst = hosts[size_t(min(g.mpHostSpot, int(hosts.size()) - 1))];
+                value = hst.name + fmt("   %d/%d   ", hst.players, net::kMaxPlayers) +
+                        net::toString(hst.at, hst.at.port != net::kPort);
+                if (hosts.size() > 1) value = fmt("< %d/%d >   ", g.mpHostSpot + 1, int(hosts.size())) + value;
+            }
+        }
+        if (i == 3) value = g.mpIp + (typing ? "_" : "");
+        if (i == 4) value = g.mpName + (typing ? "_" : "");
+        text(value, L + 636, row + 11, 12.5f, active ? ink : typing ? lemon : steel, signage, 1, 330);
+    }
+    float rosterY = y + 352;
+    text("IN THIS GAME", L + 36, rosterY, 12, blue, micro);
+    if (node.online()) {
+        int col = 0;
+        for (int s = 1; s <= net::kMaxPlayers; s++) {
+            const auto& peer = node.peer(s);
+            if (!peer.present) continue;
+            float px = L + 36 + (col % 2) * 310, py = rosterY + 24 + (col / 2) * 28;
+            rect(px, py, 10, 18, playerColor(s), 1, 2);
+            text(peer.name + (s == node.slot() ? "   (YOU)" : s == 1 ? "   (HOST)" : ""), px + 20, py + 2, 13,
+                 milk, signage, 0, 280);
+            col++;
+        }
+    } else {
+        text("NOBODY YET   /   HOST A GAME OR JOIN ONE", L + 36, rosterY + 26, 13, steel, signage, 0, 600);
+    }
+    string help = g.mpTyping ? "TYPE, THEN ENTER" : g.mpChoice == 2 ? "A/D PICKS A HOST" : "SAME BUILD, SAME LAN";
+    text(help, L + 36, y + 498, 12, steel, signage, 0, 600);
+    key("W/S", L + 36, y + 572, 28, milk);
+    text("CHOOSE", L + 115, y + 580, 14, milk, signage);
+    key("ENTER", L + 250, y + 572, 28, lemon);
+    text(g.mpChoice >= 3 ? "EDIT" : "GO", L + 337, y + 580, 14, lemon, signage);
+    key("ESC", L + 560, y + 572, 28, milk);
+    text("BACK", L + 625, y + 580, 14, milk, signage, 1);
+}
+
+void UI::lanHud(const Game& g) {
+    const auto& node = net::lan.node;
+    if (!node.online()) return;
+    // Name tags over the other players.
+    Camera cam = g.getCamera(g.pose, w / h);
+    V f = unit(cam.aim - cam.eye), r = unit(cross(f, Y + rightOf(f) * cam.bank)), up = cross(r, f);
+    float t = net::lan.now();
+    for (int s = 1; s <= net::kMaxPlayers; s++) {
+        net::Avatar a;
+        if (!node.sample(s, t, a) || (a.flags & net::AV_HIDDEN)) continue;
+        bool down = a.flags & net::AV_RAGDOLL;
+        V head = down ? a.bones[14] + Y * .45f  // ragdoll HEAD joint
+                       : a.p + Y * (a.travel == DRIVER ? 1.95f : 2.f);
+        V offset = head - cam.eye;
+        float depth = dot(offset, f), dist = len(a.p - g.pose.p);
+        if (depth <= .5f || dist > 140.f) continue;
+        float scale = h * .5f / (tanf(cam.fov * .5f * deg) * depth);
+        V at(w * .5f + dot(offset, r) * scale, h * .5f - dot(offset, up) * scale);
+        if (at.x < -80 || at.x > w + 80 || at.y < -40 || at.y > h + 40) continue;
+        string label = node.peer(s).name + (dist > 25.f ? fmt("   %dM", int(dist)) : string());
+        float size = limit(17.f - dist * .06f, 11.f, 17.f), width = signage.size(label, size) + 22;
+        float fade = 1 - smooth((dist - 110.f) / 30.f);
+        rect(at.x - width * .5f, at.y - size - 8, width, size + 12, ink, .78f * fade, 4);
+        rect(at.x - width * .5f, at.y - 3, width, 3, playerColor(s), fade);
+        text(label, at.x, at.y - size - 3, size, milk, signage, .5f, width, fade);
+    }
+    // Roster and session feed under the score.
+    float x = 27, y = g.chainTime > 0 ? 146 : 108;
+    int count = node.players();
+    rect(x, y, 227, 30 + 22.f * count, ink, .88f, 8);
+    rect(x, y, 6, 30 + 22.f * count, color(0x50a5ff), 1, 8);
+    text(fmt("LAN   %d/%d", count, net::kMaxPlayers) + (node.role() == net::Node::HOST ? "   HOST" : ""), x + 22, y + 9,
+         11.5f, color(0x50a5ff), signage);
+    float row = y + 30;
+    for (int s = 1; s <= net::kMaxPlayers; s++) {
+        const auto& peer = node.peer(s);
+        if (!peer.present) continue;
+        rect(x + 22, row + 2, 8, 14, playerColor(s), 1, 2);
+        text(peer.name + (s == node.slot() ? "  (YOU)" : ""), x + 38, row + 2, 12, milk, signage, 0, 180);
+        row += 22;
+    }
+    row += 12;
+    for (const auto& line : g.lanFeed) {
+        float alpha = 1 - smooth((line.age - 5.f) / 1.f);
+        float width = min(w * .4f, signage.size(line.text, 12.5f) + 30);
+        rect(x, row, width, 26, ink, .82f * alpha, 5);
+        rect(x, row, 4, 26, playerColor(line.slot), alpha, 2);
+        text(line.text, x + 16, row + 7, 12.5f, milk, signage, 0, width - 24, alpha);
+        row += 30;
+    }
+}
+
 void UI::draw(const Game& g) {
     if (g.mode == SKYLINE) {
         rect(28, 28, 340, 79, ink, .92f, 6);
@@ -704,6 +837,10 @@ void UI::draw(const Game& g) {
     }
     if (g.mode == SUBWAY) {
         subwayPanel(g);
+        return;
+    }
+    if (g.mode == MULTIPLAYER) {
+        multiplayerPanel(g);
         return;
     }
     if (g.mode == GARAGE)
@@ -760,8 +897,12 @@ void renderFrame(const Game& game, WindowGL& app, const Input& keys) {
     drawImpacts(p, game.blood);
     if (p.travel == DRIVER) {
         car(p.p, forward(p.yaw), p.vehicleType, p.chassis, p.time, false, p.braking, 0, 0, false, p.paint);
-    } else
+    } else {
+        // In a LAN session the local rider wears their slot colour too.
+        riderTint(net::lan.node.online() && !menu ? net::lan.node.slot() : 0);
         drawBike(p, game.bike, menu);
+        riderTint(0);
+    }
     animateStreet(p, cam, float(app.width) / app.height, menu ? .36f : 0, renderer.sun);
     renderer.render(cam, p, app.width, app.height, menu ? .36f : 0,
                     menu     ? 5.5f

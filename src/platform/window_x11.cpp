@@ -133,6 +133,13 @@ void WindowGL::pump(Input& in) {
                 running = false;
                 break;
             }
+            if (e.type == KeyPress) {
+                // Text entry (LAN menu) sees every printable key, bound or not.
+                KeySym typedSym = 0;
+                char buf[32] = {};
+                int n = XLookupString(&e.xkey, buf, sizeof(buf), &typedSym, nullptr);
+                if (n > 0 && buf[0] >= 32 && buf[0] < 127 && in.typed.size() < 32) in.typed += buf[0];
+            }
             int k = lookup(sym);
             if (k < 0) break;
             if (e.type == KeyPress && !in.held[k]) {

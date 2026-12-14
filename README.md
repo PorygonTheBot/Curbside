@@ -13,7 +13,7 @@ development with C++" workload (includes MSVC and CMake).
 
 ```bat
 build             :: release build -> Curbside.exe and CurbsideCLI.exe
-build test        :: 163 headless simulation checks
+build test        :: 261 headless checks
 build smoke       :: GPU integration check
 build run         :: build, then start the game
 build debug       :: unoptimised build -> build\windows-debug\
@@ -64,7 +64,7 @@ the binary is ad-hoc signed, so the first launch needs right-click > Open
 
 ```sh
 ./Curbside            # play
-make test             # ./Curbside --test : 163 headless simulation checks
+make test             # ./Curbside --test : 261 headless checks
 make smoke            # ./Curbside --smoke: GPU integration check, needs a display
 make launch           # ./Curbside --launch-check: window + event loop only, needs a display
 tools/check_headers.sh  # every header compiles on its own
@@ -103,9 +103,11 @@ On a persistent stall the game exits and writes an incident record to
 | Street camera tilt / skyline view | U / Y (A/D rotate, W/S altitude; simulation pauses) |
 | District directory | I (arrows choose, Enter travels; stops 19 and 20 are the original square and the Jersey docks) |
 | Respawn / pause / toggle on-screen controls | R / Esc / H |
+| LAN multiplayer (garage) | F9 — host or join a game on your network; see [docs/multiplayer.md](docs/multiplayer.md) |
 | Quit from anywhere | F10 |
 
-Free roam only. Replays, damage and points last for the current session.
+Free roam, alone or with up to 8 players on a LAN ([docs/multiplayer.md](docs/multiplayer.md)).
+Replays, damage and points last for the current session.
 
 ### Casualties and EMS
 
@@ -137,6 +139,7 @@ src/
   art/                  skeletons, bicycles/skateboards, motorcycles, characters
   physics/              falling-body broad phase, ragdolls, loose rides
   game/                 pose, stops, replay/records, traffic, street sim, Game
+  net/                  LAN multiplayer: wire codec, session logic, UDP sockets
   ui/                   HUD, menus, frame composition
   app/                  fixed-step clock, stall watchdog, GPU frame queue
   tests/                --test simulation checks and --smoke GPU check
@@ -157,6 +160,8 @@ Conventions:
   game code is written against those unqualified names.
 - Only `platform/x11.h` includes Xlib/GLX headers and only `platform/win32.h`
   includes `<windows.h>` (both define macros that leak into every includer).
+  The one exception is `net/udp_win.cpp`, which includes `<winsock2.h>`
+  privately; no header pulls it in.
 - Windows release builds use `/fp:precise`: the simulation is frame-exact and
   the checks expect the same IEEE results on both platforms.
 - Avoid GLSL names that collide with built-ins (`noise1`..`noise4` included);

@@ -279,6 +279,11 @@ void WindowGL::pump(Input& in) {
             in.mx = GET_X_LPARAM(m.lParam);
             in.my = GET_Y_LPARAM(m.lParam);
             break;
+        case WM_CHAR:
+            // Text entry (LAN menu): TranslateMessage turns key presses into
+            // WM_CHAR with the real character, bound to a game key or not.
+            if (m.wParam >= 32 && m.wParam < 127 && in.typed.size() < 32) in.typed += char(m.wParam);
+            break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
         case WM_KEYUP:

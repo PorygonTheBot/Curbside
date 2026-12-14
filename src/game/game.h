@@ -2,14 +2,19 @@
 
 // Core game state and per-tick update.
 
+#include <deque>
+
 #include "core/math.h"
 #include "game/daynight.h"
 #include "game/pose.h"
 #include "game/records.h"
 #include "game/street.h"
+#include "net/protocol.h"
 #include "physics/ragdoll.h"
 #include "platform/input.h"
 #include "vehicles/softbody.h"
+
+string defaultPlayerName();
 
 struct Game {
     Mode mode = GARAGE;
@@ -152,6 +157,31 @@ struct Game {
     float subwayDepth = 0, subwayTime = 0;
     bool subway(const Input& in);
     void rideSubway(int station);
+    // LAN multiplayer (issue #6): garage session menu, session feed and
+    // the hooks that replicate this player to the others.
+    int mpChoice = 0;  // 0 single player, 1 host, 2 join found host, 3 join by IP, 4 name
+    int mpHostSpot = 0;
+    string mpName = defaultPlayerName();
+    string mpIp = "192.168.0.";
+    int mpTyping = 0;  // 0 none, 1 name, 2 manual IP
+    Mode beforeMultiplayer = GARAGE;
+    struct LanLine {
+        string text;
+        float age = 0;
+        int slot = 0;
+    };
+    std::deque<LanLine> lanFeed;
+    int lanTravel = -1, lanVehicle = -1;  // last ride announced to the session
+    bool lanDown = false;
+    int aimedPeer = 0;  // remote player under the arcade reticle
+    bool multiplayer(const Input& in);
+    void lanStart(int choice);
+    void pumpNetwork();
+    net::Avatar avatar() const;
+    void spawnBeside(const net::Avatar& host);
+    void lanEvent(const net::Event& e);
+    void lanSay(const string& text, int slot);
+    void appendRemotePlayers(Pose& out) const;
 
     void reset(bool fresh = false);
     void choose(int offset);

@@ -63,16 +63,22 @@ enum Key {
     BLOOD_KEY,
     SKYLINE_KEY,
     TIME_KEY,
+    MULTIPLAYER_KEY,
+    BACKSPACE_KEY,
     KEY_COUNT
 };
 
 struct Input {
     bool held[KEY_COUNT] = {}, tap[KEY_COUNT] = {};
     int mx = -1, my = -1;
+    string typed;  // printable characters typed since the last tick
     bool up() const { return held[W] || held[UP]; }
     bool down() const { return held[S] || held[DOWN]; }
     int steer() const { return int(held[D] || held[RIGHT]) - int(held[A] || held[LEFT]); }
-    void consume() { std::fill(tap, tap + KEY_COUNT, false); }
+    void consume() {
+        std::fill(tap, tap + KEY_COUNT, false);
+        typed.clear();
+    }
     void clear() {
         consume();
         std::fill(held, held + KEY_COUNT, false);

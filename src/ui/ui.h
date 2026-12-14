@@ -53,6 +53,8 @@ struct UI {
     void pause(const Game& g);
     void stopsPanel(const Game& g);
     void subwayPanel(const Game& g);
+    void multiplayerPanel(const Game& g);
+    void lanHud(const Game& g);
     void minimap(const Game& g);
     // World -> map-screen projection. North-up by default; minimap can
     // rotate with heading. centre = world point at panel centre; the

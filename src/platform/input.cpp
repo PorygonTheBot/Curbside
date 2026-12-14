@@ -13,6 +13,10 @@ int lookup(KeySym k) {
         return BLOOD_KEY;
     case VK_F7:
         return TIME_KEY;
+    case VK_F9:
+        return MULTIPLAYER_KEY;
+    case VK_BACK:
+        return BACKSPACE_KEY;
     case 'Y':
         return SKYLINE_KEY;
     case 'I':
@@ -108,6 +112,10 @@ int lookup(KeySym k) {
         return BLOOD_KEY;
     case 96:  // F7
         return TIME_KEY;
+    case 101:  // F9
+        return MULTIPLAYER_KEY;
+    case 51:  // Delete/backspace
+        return BACKSPACE_KEY;
     case 16:  // Y
         return SKYLINE_KEY;
     case 34:  // I
@@ -205,6 +213,10 @@ int lookup(KeySym k) {
         return BLOOD_KEY;
     case XK_F7:
         return TIME_KEY;
+    case XK_F9:
+        return MULTIPLAYER_KEY;
+    case XK_BackSpace:
+        return BACKSPACE_KEY;
     case XK_y:
         return SKYLINE_KEY;
     case XK_i:

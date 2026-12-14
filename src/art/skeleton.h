@@ -56,6 +56,8 @@ struct CombatPose {
     float stance = 0, left = 0, right = 0, kick = 0, guard = 0, reel = 0, down = 0;
 };
 
+struct Pose;
+
 struct Extra {
     V p;
     float yaw = 0, wheel = 0, action = 0;
@@ -70,4 +72,7 @@ struct Extra {
     bool swat = false;
     bool thug = false;
     int paint = 0;
+    // LAN multiplayer (issue #6): a remote player's full pose, drawn like
+    // the local rider; helmet holds their slot, action their BMX frame.
+    std::shared_ptr<const Pose> ghost{};
 };

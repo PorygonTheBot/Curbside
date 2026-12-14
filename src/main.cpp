@@ -6,6 +6,9 @@
 //   ./Curbside --test        headless simulation checks
 //   ./Curbside --smoke       GPU integration check (needs a display)
 //   ./Curbside --launch-check  window plus event loop, thirty frames (needs a display)
+//   ./Curbside --host [--name NAME]          start riding and host a LAN game
+//   ./Curbside --join ADDRESS [--name NAME]  join a LAN game (a.b.c.d[:port])
+//   ./Curbside --lan-peer host|join ADDRESS|find [seconds]   headless LAN check
 
 #include <chrono>
 #include <cstdlib>
@@ -16,10 +19,12 @@
 #include "game/game.h"
 #include "game/pose.h"
 #include "game/records.h"
+#include "net/net.h"
 #include "platform/gl.h"
 #include "platform/input.h"
 #include "platform/window.h"
 #include "render/renderer.h"
+#include "tests/net_test.h"
 #include "tests/self_test.h"
 #include "tests/smoke_test.h"
 #include "ui/ui.h"
@@ -64,6 +69,7 @@ int main(int argc, char** argv) {
         makeWorld();
         return checks();
     }
+    if (argc > 1 && string(argv[1]) == "--lan-peer") return lanPeer(argc, argv);
 #if defined(__linux__) && !defined(__APPLE__)
     // Limit the software fallback's thread pool on systems without GPU acceleration.
     setenv("LP_NUM_THREADS", "2", 0);
@@ -86,6 +92,23 @@ int main(int argc, char** argv) {
     audio.volume = 0;
     audio.start();
     Game game;
+    // LAN multiplayer (issue #6) straight from the command line.
+    string lanJoin;
+    bool lanHost = false;
+    for (int i = 1; i < argc; i++) {
+        string arg = argv[i];
+        if (arg == "--host") lanHost = true;
+        else if (arg == "--join" && i + 1 < argc) lanJoin = argv[++i];
+        else if (arg == "--name" && i + 1 < argc) game.mpName = net::cleanName(argv[++i]);
+    }
+    if (game.mpName.empty()) game.mpName = defaultPlayerName();
+    if (lanHost || !lanJoin.empty()) {
+        string err;
+        bool ok = lanHost ? net::lan.host(game.mpName, err) : net::lan.join(lanJoin, game.mpName, err);
+        if (!ok) fprintf(stderr, "LAN %s failed: %s\n", lanHost ? "host" : "join", err.c_str());
+        else if (lanHost) game.relocate(game.spot, true);
+        else game.mode = MULTIPLAYER;  // spawns beside the host once seated
+    }
     Input keys;
     bool interacted = false;
     using Clock = std::chrono::steady_clock;
@@ -103,6 +126,7 @@ int main(int argc, char** argv) {
         if (!app.mapped) {
             guard.stage = FrameGuard::Minimized;
             ++guard.frames;
+            game.pumpNetwork();  // a minimized player stays in the LAN game
             previous = start;
             std::this_thread::sleep_for(std::chrono::milliseconds(80));
             continue;
@@ -164,6 +188,7 @@ int main(int argc, char** argv) {
     }
     guard.stage = FrameGuard::Shutdown;
     ++guard.frames;
+    net::lan.leave();  // tell the other players right away
     audio.stop();
     return 0;
 }

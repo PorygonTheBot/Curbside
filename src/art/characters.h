@@ -12,6 +12,11 @@ Bones riderBones(const Pose& p, int id);
 
 void rider(const Pose& p, int id);
 
+// LAN multiplayer (issue #6): per-slot jersey colour. Slot 0 keeps the
+// classic teal; riderTint() recolours the riders drawn after it.
+V playerColor(int slot);
+void riderTint(int slot);
+
 void drawDroppedRide(const Pose& p, int id);
 
 // Short-lived, flat-colour particles. No new random draws during replays.

@@ -310,6 +310,14 @@ void WindowGL::pump(Input& in) {
                     running = false;  // Cmd+Q
                     break;
                 }
+                if (press) {
+                    // Text entry (LAN menu) sees every printable key, bound or not.
+                    NSString* chars = [event characters];
+                    for (NSUInteger i = 0; i < chars.length && in.typed.size() < 32; i++) {
+                        unichar c = [chars characterAtIndex:i];
+                        if (c >= 32 && c < 127) in.typed += char(c);
+                    }
+                }
                 int k = lookup(code);
                 if (k < 0) break;
                 if (press && !in.held[k]) {

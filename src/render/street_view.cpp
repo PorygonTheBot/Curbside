@@ -1,5 +1,6 @@
 #include "render/street_view.h"
 
+#include "art/bicycle.h"
 #include "art/characters.h"
 #include "art/motorcycle.h"
 #include "render/mesh.h"
@@ -60,6 +61,14 @@ void animateStreet(const Pose& pose, Camera cam, float aspect, float shift, V su
                     tube(foot, top, .018f, steel, 5, STEEL);
                     orb(foot - Y * .03f, {.055f, .055f, .03f}, ink, 6, 4);
                 }
+            continue;
+        }
+        if (e.ghost) {
+            // LAN multiplayer (#6): another player, drawn exactly like the
+            // local rider (tricks, bails and all) in their slot colour.
+            riderTint(e.helmet);
+            drawBike(*e.ghost, int(e.action) % 3, false);
+            riderTint(0);
             continue;
         }
         if (e.kind < 0)

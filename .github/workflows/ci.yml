@@ -1,0 +1,40 @@
+name: CI
+
+# Build and run the headless checks on Linux and Windows (macOS runs them in
+# macos-build.yml, which sets the universal-binary flags). Among them, the
+# LAN multiplayer checks (issue #6) pin the wire format with a golden packet
+# and play a real UDP loopback session, so a change that would stop
+# Windows, Linux and macOS players from joining each other fails here.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libgl-dev
+      - name: Build
+        run: make -j4
+      - name: Headless checks
+        run: ./Curbside --test
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Same toolchain setup as the Windows release workflow: cl.exe on
+      # PATH plus Ninja (windows-latest doesn't expose a VS generator reliably).
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Configure (x64, MSVC)
+        run: cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build/windows
+      - name: Headless checks
+        run: .\CurbsideCLI.exe --test
+

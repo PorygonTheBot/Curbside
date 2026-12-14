@@ -1,5 +1,7 @@
 #include "game/game.h"
 
+#include <cctype>
+#include <cstdlib>
 #include <memory>
 
 #include "art/bicycle.h"
@@ -7,6 +9,7 @@
 #include "art/skeleton.h"
 #include "audio/audio.h"
 #include "game/stops.h"
+#include "net/net.h"
 #include "game/traffic.h"
 #include "vehicles/car_model.h"
 #include "world/landmarks.h"
@@ -1296,7 +1299,28 @@ void Game::updateArcade(const Input& in) {
         person = i;
         a.focus = aim;
     }
-    a.locked = person >= 0;
+    // LAN players (#6) are targets too; friendly fire mirrors single-player.
+    aimedPeer = 0;
+    if (net::lan.node.online()) {
+        float t = net::lan.now();
+        for (int slot = 1; slot <= net::kMaxPlayers; slot++) {
+            net::Avatar r;
+            if (!net::lan.node.sample(slot, t, r) || (r.flags & (net::AV_HIDDEN | net::AV_RAGDOLL)) ||
+                r.travel == DRIVER)
+                continue;
+            V aim = r.p + Y * 1.1f, gap = aim - from;
+            float depth = dot(gap, f), off = abs(dot(gap, rightOf(f)));
+            if (depth < .1f || depth > 32 || off > .42f + depth * .148f || abs(gap.y) > 2.8f) continue;
+            float rank = off * 1.82f + depth * .17f + off / (.38f + depth);
+            int car;
+            if (rank >= best || clipLine(from, aim, car) < 1) continue;
+            best = rank;
+            person = -1;
+            aimedPeer = slot;
+            a.focus = aim;
+        }
+    }
+    a.locked = person >= 0 || aimedPeer;
     V dir = unit((a.focus - from).flat());
     a.turn = angleDiff(heading(dir), pose.yaw);
     if (a.delay || !a.charges || fight.down || fight.hurt || fight.attack || fight.blocking ||
@@ -1310,7 +1334,17 @@ void Game::updateArcade(const Input& in) {
     a.hit = person >= 0;
     a.spark = false;
     bool major = false, incident = false;
-    if (person >= 0) {
+    if (aimedPeer) {
+        a.contact = a.focus;
+        a.hit = true;
+        incident = true;
+        spatter(a.contact, dir);
+        net::Event e;
+        e.kind = net::EV_HIT;
+        e.value = aimedPeer;
+        e.at = a.contact;
+        net::lan.node.send(e);
+    } else if (person >= 0) {
         auto& w = street.people[person];
         a.contact = a.focus;
         major = w.patrol >= 0;
@@ -1340,6 +1374,12 @@ void Game::updateArcade(const Input& in) {
     }
     street.crash(incident ? a.contact : pose.p, 7.4f);
     if (incident) report(major ? 2 : 1);
+    if (net::lan.node.online()) {
+        net::Event e;
+        e.kind = net::EV_SHOT;
+        e.at = a.contact;
+        net::lan.node.send(e);
+    }
 }
 
 void Game::brawl(const Input& in) {
@@ -1834,6 +1874,354 @@ void Game::rideSubway(int station) {
     hintTime = 4.f;
 }
 
+// ---------------------------------------------------------------------------
+// LAN multiplayer (issue #6). Everything below is inert until the player
+// hosts or joins from the garage LAN menu (F9).
+
+namespace {
+
+const char* rideName(int travel) {
+    switch (travel) {
+    case BMX: return "ON THE BMX";
+    case ON_FOOT: return "ON FOOT";
+    case SKATE: return "ON A SKATEBOARD";
+    case DRIVER: return "DRIVING";
+    case MOTO: return "ON A MOTORCYCLE";
+    }
+    return "";
+}
+
+float wrapAngle(float a) {
+    a = fmodf(a, TAU);
+    return a < 0 ? a + TAU : a;
+}
+
+}  // namespace
+
+string defaultPlayerName() {
+    const char* env = getenv("USER");
+    if (!env || !*env) env = getenv("USERNAME");
+    string name;
+    for (const char* c = env ? env : ""; *c && name.size() < net::kNameMax; c++)
+        if (isalnum(uint8_t(*c)) || *c == ' ' || *c == '-' || *c == '_') name += char(toupper(uint8_t(*c)));
+    return name.empty() ? string("PLAYER") : name;
+}
+
+net::Avatar Game::avatar() const {
+    net::Avatar a;
+    const Pose& p = pose;
+    a.p = p.p;
+    a.yaw = p.yaw;
+    a.speed = p.speed;
+    a.pitch = p.pitch;
+    a.lean = p.lean;
+    a.spin = p.spin;
+    a.flip = p.flip;
+    a.bar = p.bar;
+    a.steer = p.steer;
+    a.tuck = p.tuck;
+    a.air = p.air;
+    a.grind = p.grind;
+    // Phases grow without bound over a long ride; only their angle matters.
+    a.pedal = wrapAngle(p.pedal);
+    a.wheel = wrapAngle(p.wheel);
+    a.travel = uint8_t(p.travel);
+    static_assert(net::kMaxVehicle == CONVERTIBLE && net::kMaxTravel == MOTO, "keep net bounds in step with the enums");
+    a.vehicleType = uint8_t(p.vehicleType < 0 || p.vehicleType > CONVERTIBLE ? 0 : p.vehicleType);
+    a.paint = uint8_t(p.paint < 0 || p.paint > net::kMaxPaint ? 0 : p.paint);
+    a.bike = uint8_t(bike < 0 || bike > 2 ? 0 : bike);
+    if (mode == GARAGE || mode == MULTIPLAYER || mode == SUBWAY || p.underground) a.flags |= net::AV_HIDDEN;
+    if (p.braking) a.flags |= net::AV_BRAKING;
+    if (p.burnout) a.flags |= net::AV_BURNOUT;
+    if (p.arcade.active) a.flags |= net::AV_ARMED;
+    if (p.skeleton) {
+        a.flags |= net::AV_RAGDOLL;
+        for (int i = 0; i < net::kJoints; i++) a.bones[size_t(i)] = (*p.skeleton)[size_t(i)];
+    }
+    return a;
+}
+
+void Game::lanSay(const string& text, int slot) {
+    lanFeed.push_back({text, 0.f, slot});
+    while (lanFeed.size() > 5) lanFeed.pop_front();
+}
+
+void Game::pumpNetwork() {
+    auto& lan = net::lan;
+    for (auto& line : lanFeed) line.age += step;
+    while (!lanFeed.empty() && lanFeed.front().age > 6.f) lanFeed.pop_front();
+    lan.browse(mode == MULTIPLAYER);
+    lan.update(avatar(), dayNight.clockHours);
+    auto& node = lan.node;
+    string why;
+    if (node.takeEnded(why)) {
+        say(why, 3.f);
+        lanFeed.clear();
+    }
+    if (!node.online()) return;
+    // The host owns the session clock: joiners see the same time of day.
+    if (node.followsHostClock()) {
+        dayNight.clockHours = node.clockHour();
+        dayNight.evaluate();
+    }
+    net::Avatar spawn;
+    if (node.takeSpawn(spawn)) spawnBeside(spawn);
+    for (const auto& e : node.takeEvents()) lanEvent(e);
+    if (mode == GARAGE || mode == MULTIPLAYER) return;
+    // Announce our own discrete changes on the reliable channel.
+    int travel = int(pose.travel), vehicle = driving() || motorcycling() ? pose.vehicleType : -1;
+    if (travel != lanTravel || vehicle != lanVehicle) {
+        if (lanTravel >= 0) {
+            net::Event e;
+            e.kind = net::EV_MOUNT;
+            e.value = travel;
+            e.extra = vehicle;
+            e.at = pose.p;
+            node.send(e);
+        }
+        lanTravel = travel;
+        lanVehicle = vehicle;
+    }
+    bool down = pose.skeleton != nullptr;
+    if (down && !lanDown) {
+        net::Event e;
+        e.kind = net::EV_BAIL;
+        e.at = pose.p;
+        node.send(e);
+    }
+    lanDown = down;
+}
+
+void Game::spawnBeside(const net::Avatar& host) {
+    // A fresh run in the host's world, standing next to them.
+    reset(true);
+    V f = forward(host.yaw), r = rightOf(f), at = host.p.flat();
+    for (V offset : {r * 2.6f, -r * 2.6f, -f * 3.4f, f * 3.4f, r * 4.6f, -r * 4.6f, -f * 6.f}) {
+        V trial = at + offset;
+        if (street.walkClear(trial, .63f) && !hardObstacle(trial, .5f)) {
+            at = trial;
+            break;
+        }
+    }
+    pose.p = at;
+    pose.p.y = ground(at);
+    pose.yaw = cameraYaw = host.yaw;
+    cameraY = pose.p.y;
+    idleOrbit = 0;
+    area = district();
+    districtTime = 4;
+    if (midtown(at)) street.streamCity(pose.p);
+    street.snapshot(pose);
+    tape.lead.clear();
+    tape.sample(pose);
+    lanTravel = -1;
+    lanDown = false;
+    say("JOINED   /   " + net::lan.node.peer(1).name + "'S GAME", 3.f);
+}
+
+void Game::lanEvent(const net::Event& e) {
+    const auto& node = net::lan.node;
+    string who = node.peer(e.origin).name;
+    if (who.empty()) who = e.text.empty() ? "PLAYER" : e.text;
+    switch (e.kind) {
+    case net::EV_JOIN:
+        lanSay(who + "   JOINED", e.origin);
+        say(who + " JOINED THE GAME", 2.2f);
+        audio.play(TICK);
+        break;
+    case net::EV_LEAVE:
+        lanSay((e.text.empty() ? who : e.text) + "   LEFT", e.origin);
+        break;
+    case net::EV_MOUNT:
+        lanSay(who + "   " + rideName(e.value), e.origin);
+        break;
+    case net::EV_BAIL:
+        lanSay(who + "   BAILED", e.origin);
+        break;
+    case net::EV_TRICK:
+        lanSay(who + "   " + e.text + fmt("   +%d", e.value), e.origin);
+        break;
+    case net::EV_SHOT: {
+        net::Avatar a;
+        if (net::lan.node.sample(e.origin, net::lan.now(), a)) {
+            V from = a.p + Y * 1.32f;
+            shot(from, e.at);
+            if (len(a.p - pose.p) < 70.f) audio.play(POP);
+            street.gunshot(a.p);
+        }
+        break;
+    }
+    case net::EV_HIT:
+        if (e.value == node.slot()) {
+            lanSay(who + "   SHOT YOU", e.origin);
+            net::Avatar a;
+            V dir = forward(pose.yaw + PI);
+            if (net::lan.node.sample(e.origin, net::lan.now(), a) && len((pose.p - a.p).flat()) > .1f)
+                dir = unit((pose.p - a.p).flat());
+            if (!driving() && !pose.skeleton && mode == RIDE) {
+                spatter(pose.p + Y * 1.1f, dir);
+                bail(dir * 5.65f, dir, 4.f, false);
+            }
+        } else {
+            string target = node.peer(e.value).name;
+            lanSay(who + "   SHOT   " + (target.empty() ? string("PLAYER") : target), e.origin);
+        }
+        break;
+    }
+}
+
+void Game::appendRemotePlayers(Pose& out) const {
+    const auto& node = net::lan.node;
+    if (!node.online() || mode == PLAYBACK) return;
+    float t = net::lan.now();
+    for (int slot = 1; slot <= net::kMaxPlayers; slot++) {
+        net::Avatar a;
+        if (!node.sample(slot, t, a) || (a.flags & net::AV_HIDDEN)) continue;
+        if (len(a.p - out.p) > 260.f) continue;
+        Extra e;
+        e.p = a.p;
+        e.yaw = a.yaw;
+        e.id = 70000 + slot;
+        if (a.travel == DRIVER && !(a.flags & net::AV_RAGDOLL)) {
+            e.kind = a.vehicleType;
+            e.paint = a.paint % max(1, paintChoices(a.vehicleType));
+            e.wheel = a.wheel;
+            e.action = (a.flags & net::AV_BRAKING) ? -1.f : 0.f;
+            out.scene.push_back(e);
+            continue;
+        }
+        // Riders, skaters, walkers and bails: rebuild the pose they sent and
+        // draw it exactly like the local player, in their slot's colours.
+        auto ghost = std::make_shared<Pose>();
+        Pose& g = *ghost;
+        g.p = a.p;
+        g.yaw = a.yaw;
+        g.speed = a.speed;
+        g.pitch = a.pitch;
+        g.lean = a.lean;
+        g.spin = a.spin;
+        g.flip = a.flip;
+        g.bar = a.bar;
+        g.steer = a.steer;
+        g.tuck = a.tuck;
+        g.air = a.air;
+        g.grind = a.grind;
+        g.pedal = a.pedal;
+        g.wheel = a.wheel;
+        g.travel = Travel(a.travel);
+        g.vehicleType = a.vehicleType;
+        g.paint = a.paint % max(1, paintChoices(a.vehicleType));
+        g.braking = a.flags & net::AV_BRAKING;
+        g.burnout = a.flags & net::AV_BURNOUT;
+        g.arcade.active = (a.flags & net::AV_ARMED) && a.travel == ON_FOOT;
+        g.time = out.time;
+        if (a.flags & net::AV_RAGDOLL) {
+            auto bones = std::make_shared<Bones>();
+            for (int i = 0; i < net::kJoints; i++) (*bones)[size_t(i)] = a.bones[size_t(i)];
+            g.skeleton = bones;
+        }
+        e.kind = -6;
+        e.ghost = ghost;
+        e.helmet = slot;
+        e.action = a.bike;
+        out.scene.push_back(e);
+    }
+}
+
+void Game::lanStart(int choice) {
+    string err;
+    auto& lan = net::lan;
+    auto hosts = lan.hosts();
+    bool ok = true;
+    if (choice == 0) {
+        if (lan.node.active()) say("BACK TO SINGLE PLAYER", 2.f);
+        lan.leave();
+        lanFeed.clear();
+    } else if (choice == 1) {
+        ok = lan.host(mpName, err);
+        if (ok) say(lan.node.status(), 3.f);
+    } else if (choice == 2) {
+        if (hosts.empty()) {
+            say("NO HOSTS FOUND   /   TRY JOIN BY IP", 2.f);
+            return;
+        }
+        const auto& h = hosts[size_t(min(mpHostSpot, int(hosts.size()) - 1))];
+        ok = lan.join(net::toString(h.at, h.at.port != net::kPort), mpName, err);
+    } else {
+        ok = lan.join(mpIp, mpName, err);
+    }
+    if (!ok) {
+        say((choice == 1 ? "HOST FAILED   /   " : "JOIN FAILED   /   ") + err, 2.6f);
+        return;
+    }
+    lanTravel = -1;
+    lanDown = false;
+    // Joiners stay in the menu until seated, then spawn beside the host.
+    if (choice != 2 && choice != 3) mode = beforeMultiplayer;
+}
+
+bool Game::multiplayer(const Input& in) {
+    if (mode != MULTIPLAYER) {
+        if (mode != GARAGE || !in.tap[MULTIPLAYER_KEY]) return false;
+        beforeMultiplayer = GARAGE;
+        mpChoice = net::lan.node.active() ? 0 : 1;
+        mpHostSpot = 0;
+        mpTyping = 0;
+        mode = MULTIPLAYER;
+        audio.play(TICK);
+        return true;
+    }
+    if (mpTyping) {
+        string& text = mpTyping == 1 ? mpName : mpIp;
+        size_t maxLen = mpTyping == 1 ? net::kNameMax : 21;
+        if (in.tap[BACKSPACE_KEY] && !text.empty()) text.pop_back();
+        for (char ch : in.typed) {
+            bool ok = mpTyping == 1 ? (isalnum(uint8_t(ch)) || ch == ' ' || ch == '-' || ch == '_')
+                                    : (isdigit(uint8_t(ch)) || ch == '.' || ch == ':');
+            if (ok && text.size() < maxLen) text.push_back(char(toupper(uint8_t(ch))));
+        }
+        if (in.tap[ENTER]) {
+            int field = mpTyping;
+            mpTyping = 0;
+            if (mpName.empty()) mpName = defaultPlayerName();
+            if (field == 2) lanStart(3);
+            audio.play(TICK);
+        } else if (in.tap[ESCAPE]) {
+            mpTyping = 0;
+            if (mpName.empty()) mpName = defaultPlayerName();
+        }
+        return true;
+    }
+    const auto& hosts = net::lan.hosts();
+    if (mpHostSpot >= int(hosts.size())) mpHostSpot = 0;
+    if (in.tap[ESCAPE] || in.tap[MULTIPLAYER_KEY]) {
+        mode = beforeMultiplayer;
+        audio.play(TICK);
+        return true;
+    }
+    const int rows = 5;  // single, host, join found, join by IP, name
+    int delta = (in.tap[DOWN] || in.tap[S]) - (in.tap[UP] || in.tap[W]);
+    if (delta) {
+        mpChoice = (mpChoice + delta + rows) % rows;
+        audio.play(TICK);
+        return true;
+    }
+    if (mpChoice == 2 && !hosts.empty() && (in.tap[LEFT] || in.tap[A] || in.tap[RIGHT] || in.tap[D])) {
+        int dir = (in.tap[RIGHT] || in.tap[D]) - (in.tap[LEFT] || in.tap[A]);
+        mpHostSpot = (mpHostSpot + dir + int(hosts.size())) % int(hosts.size());
+        audio.play(TICK);
+        return true;
+    }
+    if (in.tap[ENTER] || in.tap[SPACE]) {
+        audio.play(TICK);
+        if (mpChoice == 3) mpTyping = 2;
+        else if (mpChoice == 4) mpTyping = 1;
+        else lanStart(mpChoice);
+        return true;
+    }
+    return true;
+}
+
 bool Game::subway(const Input& in) {
     const auto& list = stations();
     if (mode != SUBWAY) {
@@ -2022,6 +2410,14 @@ void Game::finish() {
         feedbackName = line.name();
         feedback = 2.26f;
         audio.play(LAND);
+        if (net::lan.node.online()) {
+            net::Event e;
+            e.kind = net::EV_TRICK;
+            e.value = awarded;
+            e.text = line.name();
+            e.at = pose.p;
+            net::lan.node.send(e);
+        }
     }
     tape.save(pose, line.name(), points * chain);
     line = {};
@@ -2272,8 +2668,11 @@ void Game::updateContact(const Input& in) {
 }
 
 void Game::update(const Input& in) {
+    pumpNetwork();
+    if (multiplayer(in)) return;
     if (subway(in)) return;
     if (directory(in)) return;
+    if (mode == MULTIPLAYER) return;
     if (mode != PAUSED && mode != PLAYBACK) {
         dayNight.advance(step);
         street.nightDensity = mix(1.f, .45f, dayNight.night);
@@ -2550,6 +2949,7 @@ void Game::update(const Input& in) {
     street.snapshot(pose);
     // Stamped before recording so a replay shows the event's own time of day.
     light(pose);
+    appendRemotePlayers(pose);
     tape.sample(pose);
     if ((driving() || wipeout) && wreck.tail > 0) {
         wreck.last.push_back(pose);
