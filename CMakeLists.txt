@@ -108,7 +108,7 @@ elseif(APPLE)
     set_target_properties(CurbsideCLI PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
-    set(CURBSIDE_VERSION "1.4.0" CACHE STRING "Bundle marketing version")
+    set(CURBSIDE_VERSION "1.5.0" CACHE STRING "Bundle marketing version")
     set_source_files_properties(res/Curbside.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     add_executable(Curbside MACOSX_BUNDLE src/main.cpp res/Curbside.icns $<TARGET_OBJECTS:curbside_core>)
     target_link_libraries(Curbside PRIVATE curbside_core)
