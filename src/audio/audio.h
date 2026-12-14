@@ -56,6 +56,7 @@ enum Sound {
     SWISH,
     THUD,
     POP,
+    SHOT,
     SOUND_COUNT
 };
 

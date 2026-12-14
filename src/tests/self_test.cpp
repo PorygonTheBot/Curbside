@@ -1341,6 +1341,46 @@ int checks() {
         verify(g.dayNight.clockHours > before, "F7 skips the clock forward an hour");
     }
 
+    // Escalated police response (issue #9): firearms at two strikes, SWAT at three.
+    {
+        Game e;
+        e.spot = stopCount - 2;
+        e.relocate(e.spot, true);
+        e.mode = RIDE;
+        Input n;
+        n.tap[FOOT_KEY] = true;
+        advance(e, n, 12);
+        e.heat = 2;
+        e.street.cars[0].chasing = true;
+        e.street.people.emplace_back();
+        auto& cop = e.street.people.back();
+        cop = Civilian{};
+        cop.patrol = 0;
+        cop.mode = FOLLOWING;
+        cop.fire = .1f;
+        cop.p = e.pose.p + forward(e.pose.yaw) * 6.f;
+        cop.p.y = e.pose.p.y;
+        float health = e.fight.health;
+        n.clear();
+        advance(e, n, 150);
+        bool fired = e.pose.shots && !e.pose.shots->empty();
+        verify(e.walking() && e.fight.health < health && fired,
+               "Two strikes: officers draw and shoot at a fleeing suspect");
+        Game w;
+        w.spot = stopCount - 2;
+        w.relocate(w.spot, true);
+        w.mode = RIDE;
+        Input m;
+        m.tap[FOOT_KEY] = true;
+        advance(w, m, 2);
+        w.report(2);
+        bool armed = w.heat >= 2;
+        w.report(2);
+        int vans = 0;
+        for (auto& c : w.street.cars) vans += c.kind == VAN && c.chasing;
+        verify(armed && w.heat >= 3 && vans >= 2, "A third strike calls in the SWAT vans");
+    }
+
     // Map (issue #2): projection sanity + directory navigation/travel.
     {
         UI mui;

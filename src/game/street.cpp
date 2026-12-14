@@ -531,6 +531,12 @@ bool Street::dispatchOnFoot(int carIndex, V target) {
     }
     Civilian& w = people[c.officer];
     w = Civilian{};
+    // An armoured van drops a SWAT officer: tougher and carrying a rifle.
+    if (c.kind == VAN && c.chasing) {
+        w.swat = true;
+        w.health = 190.f;
+        w.fire = .5f;
+    }
     w.patrol = carIndex;
     w.id = c.officer + 1;
     w.mode = LEAVING;

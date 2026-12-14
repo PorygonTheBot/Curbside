@@ -33,6 +33,9 @@ struct Civilian {
     bool injured = false, carried = false;
     int medic = -1;
     float down = 0;
+    // Armed response (issue #9): officers draw when the pursuit escalates.
+    float fire = 0;          // cooldown between shots
+    bool swat = false;       // heavier weapon, longer reach, more damage
     // Thugs (issue #4): designated hostiles who intercept cyclists.
     bool thug = false;
     float thugCool = 0;   // seconds before this thug can menace again

@@ -277,6 +277,11 @@ void Audio::synthesize(int16_t* pcm, int frames) {
             case SPLASH:
                 y += .24f * (filtered + .45f * hiss) * expf(-a * 6);
                 break;
+            case SHOT:
+                // Pistol crack: a short bright burst with a low thump under it.
+                y += (.57f * hiss + .33f * filtered) * expf(-58 * a);
+                y += .22f * sinf(310 * a / (1 + 24 * a)) * expf(-17 * a);
+                break;
             }
         }
         gain += .002f * (level - gain);
