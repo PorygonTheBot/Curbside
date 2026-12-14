@@ -58,6 +58,9 @@ struct UI {
     // rotate with heading. centre = world point at panel centre; the
     // x/z span (metres) mapped across the panel width.
     V mapPoint(V world, V centre, float cx, float cy, float span, float heading = 0.f, bool rotate = false) const;
+    // World -> a square panel drawn with `size` pixels across `spanMetres`.
+    // anchor is where the centre point lands on screen.
+    V mapPanel(V world, V centre, V anchor, float size, float spanMetres, float heading) const;
 
     void draw(const Game& g);
 };

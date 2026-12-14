@@ -547,18 +547,26 @@ V UI::mapPoint(V world, V centre, float cx, float cy, float span, float heading,
     return {cx + d.x / span, cy + d.z / span, 0};
 }
 
+V UI::mapPanel(V world, V centre, V anchor, float size, float spanMetres, float heading) const {
+    V q = mapPoint(world, centre, 0.f, 0.f, 1.f, heading, true);
+    return {anchor.x + q.x * size / spanMetres, anchor.y + q.y * size / spanMetres, 0};
+}
+
 void UI::minimap(const Game& g) {
     const Pose& p = g.pose;
     float size = 196.f, x = w - 39 - size, y = g.heat ? 122 : g.warning() ? 82 : 34;
     if (g.districtTime > 0 || midtown(p.p)) y += 48;
     float cx = x + size * .5f, cy = y + size * .5f;
     float span = 900.f;  // metres across the panel
+    // mapPoint is a unit-scale projection: scale the metre offset into the
+    // panel. Without this every road and stop collapsed onto the centre pixel
+    // and the map never appeared to move.
+    auto point = [&](V world) { return mapPanel(world, p.p, {cx, cy}, size, span, p.yaw); };
     rect(x - 3, y - 3, size + 6, size + 6, ink, .92f, 10);
     rect(x, y, size, size, color(0x0d1420), .94f, 10);
     // Roads (metro lanes) clipped to the panel.
     for (auto& lane : ny.lanes) {
-        V a = mapPoint(lane.a, p.p, cx, cy, span, p.yaw, true);
-        V b = mapPoint(lane.b, p.p, cx, cy, span, p.yaw, true);
+        V a = point(lane.a), b = point(lane.b);
         auto inside = [&](V q) { return q.x >= x && q.x <= x + size && q.y >= y && q.y <= y + size; };
         if (!inside(a) && !inside(b)) continue;
         line(a, b, 1.6f, steel, .8f);
@@ -566,14 +574,17 @@ void UI::minimap(const Game& g) {
     // Travel stops as dots; nearest highlighted.
     int near = closestStop(p.p);
     for (int i = 0; i < stopCount; i++) {
-        V q = mapPoint(stops[i].pos, p.p, cx, cy, span, p.yaw, true);
+        V q = point(stops[i].pos);
         if (q.x < x || q.x > x + size || q.y < y || q.y > y + size) continue;
         circle(q, i == near ? 4.5f : 3.f, i == near ? lemon : mint, .9f, 10);
     }
     // Player arrow (heading-up).
     V nose = {cx, cy - 9}, tailL = {cx - 6, cy + 7}, tailR = {cx + 6, cy + 7};
     triangle(nose, tailL, tailR, lemon, 1);
-    text("N", cx, y + 6, 12, milk, signage, .5f);
+    // North marker sits on the rim, so heading-up rotation still reads.
+    V n = mapPoint({0, 0, -1}, {}, 0.f, 0.f, 1.f, p.yaw, true);
+    V rim = V(cx + n.x * size * .42f, cy + n.y * size * .42f, 0);
+    text("N", rim.x - 4, rim.y + 4, 12, milk, signage, .5f);
 }
 
 void UI::stopsPanel(const Game& g) {
