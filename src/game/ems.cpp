@@ -47,6 +47,70 @@ bool Street::underFire(V p) const {
     return ems.sinceShot < quietAfter && len((p - ems.shotAt).flat()) < dangerRadius;
 }
 
+// A driverless NPC car is towed away instead of becoming a permanent
+// roadblock. Patrol cars are queued ahead of civilian traffic. Towing
+// retires the vehicle slot (parked far away, flagged unoccupied and
+// recyclable) once the car is out of view, or after a short delay in
+// view, so the street never accumulates abandoned cruisers.
+void Street::scheduleTow(int car) {
+    if (car < 0 || car >= (int)cars.size() || car == controlled) return;
+    const Vehicle& c = cars[car];
+    if (c.kind == AMBULANCE || c.medic >= 0 || c.chasing || c.stolen || c.occupied()) return;
+    if (c.officer >= 0 && c.officer < (int)people.size()) {
+        const auto& w = people[c.officer];
+        if (w.patrol == car && w.mode != SEATED && w.mode != RELEASED && !w.injured) return;
+    }
+    for (const auto& j : towQueue)
+        if (j.car == car) return;
+    towQueue.push_back({car, 0.f, policeVehicle(c.kind)});
+}
+
+void Street::runTows(V player) {
+    // Patrol cars tow first; preserve FIFO within each class.
+    std::stable_partition(towQueue.begin(), towQueue.end(),
+                          [](const TowJob& j) { return j.police; });
+    for (size_t k = 0; k < towQueue.size();) {
+        TowJob& job = towQueue[k];
+        bool stale = job.car < 0 || job.car >= (int)cars.size() || job.car == controlled;
+        if (!stale) {
+            Vehicle& c = cars[job.car];
+            stale = c.kind == AMBULANCE || c.medic >= 0 || c.chasing || c.stolen || c.occupied() ||
+                    (c.officer >= 0 && c.officer < (int)people.size() && people[c.officer].patrol == job.car &&
+                     people[c.officer].mode != SEATED && people[c.officer].mode != RELEASED &&
+                     !people[c.officer].injured);
+        }
+        if (stale) {
+            towQueue.erase(towQueue.begin() + k);
+            continue;
+        }
+        Vehicle& c = cars[job.car];
+        job.waited += step;
+        bool outOfView = len((c.p - player).flat()) > 62.f;
+        bool ready = outOfView || job.waited > 14.f;
+        if (!ready) {
+            ++k;
+            continue;
+        }
+        // Retire the slot: clear pursuit/traffic linkage and park it far
+        // away so streamCity can respawn it as ordinary traffic later.
+        bool wasPolice = policeVehicle(c.kind);
+        c.track = -1;
+        c.merge = -1;
+        c.chasing = false;
+        c.driven = false;
+        c.speed = 0;
+        c.brake = 0;
+        c.officer = -1;
+        c.spill.reset();
+        c.fallen.reset();
+        c.rig = {};
+        c.p = parkedAway;
+        c.redeploy = 0;
+        if (wasPolice && ems.news.empty()) ems.news = "PATROL CAR TOWED";
+        towQueue.erase(towQueue.begin() + k);
+    }
+}
+
 void Street::discharge(Civilian& w, V player) {
     bool commuter = w.patrol < 0 && !w.displaced && len((w.to - w.from).flat()) > 2.5f;
     if (commuter && len((w.from - player).flat()) > outOfView && walkway(w.from)) {
@@ -272,6 +336,7 @@ void Street::nextPatient(int u, V player) {
 }
 
 void Street::emergency(V player, V look) {
+    runTows(player);
     ems.sinceShot += step;
     ems.dispatch -= step;
     look = unit(look.flat());
@@ -310,7 +375,9 @@ void Street::emergency(V player, V look) {
         bool inHands = w.carried && w.medic >= 0 && ems.unit[w.medic].phase == Ems::LOADING;
         if (!inHands && len((w.p - player).flat()) > outOfView) {
             if (w.medic >= 0 && w.medic < Ems::units && ems.unit[w.medic].target == i) ems.unit[w.medic].target = -1;
+            int orphan = w.patrol;
             discharge(w, player);
+            if (orphan >= 0) scheduleTow(orphan);
         }
     }
 
@@ -434,6 +501,8 @@ void Street::emergency(V player, V look) {
                     w.p = c.p;
                     m.patients[m.aboard++] = m.target;
                     m.target = -1;
+                    // The casualty's own vehicle is now driverless: tow it.
+                    if (w.patrol >= 0) scheduleTow(w.patrol);
                 }
                 if (!live && t < there) m.clock = done;  // casualty vanished before pickup
                 if (t >= done) {

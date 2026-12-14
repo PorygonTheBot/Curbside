@@ -441,10 +441,20 @@ bool Game::officers() {
                 w.transition = w.planTime = 0;
             }
             if (w.transition > 9 && distance > 52) {
-                c.driven = true;
-                c.spill.reset();
-                c.fallen.reset();
-                w.mode = SEATED;
+                if (c.stolen) {
+                    // The cruiser is the player's: leave it with the player.
+                    w.mode = RELEASED;
+                    w.from = w.p;
+                    w.to = w.p + forward(w.yaw) * 6;
+                } else {
+                    // Officer gave up reaching the cruiser: it merges back
+                    // into traffic rather than being towed (the officer is
+                    // still the driver of record, just spawned far away).
+                    c.driven = true;
+                    c.spill.reset();
+                    c.fallen.reset();
+                    w.mode = SEATED;
+                }
                 c.planTime = 0;
                 continue;
             }
@@ -685,7 +695,7 @@ void Game::enterNearest(bool motoOnly) {
         if (motoRide)
             spillBike(id, rightOf(c.facingDir()) * 2.6f, true);
         else
-            street.driverOut(c);
+            street.driverOut(id);
     }
     if (c.spill) {
         c.p = recoverySpot(c.p, {});

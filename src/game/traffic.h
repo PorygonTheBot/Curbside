@@ -25,6 +25,9 @@ struct Civilian {
     Ragdoll rag;
     float running = 0;
     int patrol = -1;
+    // Vehicle this displaced civilian drove out of, or -1. Set by
+    // driverOut so an abandoned car can be towed once its driver is gone.
+    int driverOf = -1;
     // A serious casualty stays down until an ambulance crew carries them off,
     // or they despawn once out of view. medic is the unit assigned to them.
     bool injured = false, carried = false;
