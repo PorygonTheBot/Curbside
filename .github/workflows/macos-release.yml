@@ -55,8 +55,8 @@ jobs:
 
       # Opens a hidden window and drives the real event pump, so a launch-time
       # platform regression fails the release instead of shipping.
-      - name: Window and event-loop smoke check
-        run: ./CurbsideCLI --smoke
+      - name: Window and event-loop launch check
+        run: ./CurbsideCLI --launch-check
 
       - name: Ad-hoc sign and zip
         run: |

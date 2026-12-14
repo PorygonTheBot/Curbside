@@ -27,5 +27,5 @@ jobs:
       - name: Headless simulation checks
         run: ./CurbsideCLI --test
 
-      - name: Window and event-loop smoke check
-        run: ./CurbsideCLI --smoke
+      - name: Window and event-loop launch check
+        run: ./CurbsideCLI --launch-check

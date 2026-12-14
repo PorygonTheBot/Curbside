@@ -66,6 +66,7 @@ the binary is ad-hoc signed, so the first launch needs right-click > Open
 ./Curbside            # play
 make test             # ./Curbside --test : 163 headless simulation checks
 make smoke            # ./Curbside --smoke: GPU integration check, needs a display
+make launch           # ./Curbside --launch-check: window + event loop only, needs a display
 tools/check_headers.sh  # every header compiles on its own
 ```
 
@@ -122,7 +123,7 @@ can't be taken.
 
 ```
 src/
-  main.cpp              entry point: game loop, --test and --smoke dispatch
+  main.cpp              entry point: game loop, --test, --smoke and --launch-check dispatch
   core/math             vectors, bases, matrices, camera, shared RNG
   platform/             window + GL context (window_win32 / window_x11 /
                         window_cocoa), key mapping, GL loader (glad, Windows only),
