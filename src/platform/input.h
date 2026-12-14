@@ -4,12 +4,15 @@
 
 #include "core/math.h"
 
-// Native key codes: an X11 KeySym on Linux, a virtual-key code on Windows.
-// Repeated key events are separated from the rising edge so a tap is reliable
-// even at a low frame rate.
+// Native key codes: an X11 KeySym on Linux, a virtual-key code on Windows,
+// or a macOS hardware key code. Repeated key events are separated from the
+// rising edge so a tap is reliable even at a low frame rate.
 #ifdef _WIN32
 using KeySym = unsigned long;
 inline constexpr KeySym NATIVE_KEY_5 = '5', NATIVE_KEY_F8 = 0x77;  // VK_F8
+#elif defined(__APPLE__)
+using KeySym = unsigned short;
+inline constexpr KeySym NATIVE_KEY_5 = 23, NATIVE_KEY_F8 = 71;  // kVK_ANSI_5, kVK_F10
 #else
 #include "platform/x11.h"
 inline constexpr KeySym NATIVE_KEY_5 = XK_5, NATIVE_KEY_F8 = XK_F8;
