@@ -425,6 +425,14 @@ void UI::play(const Game& g) {
         rect(x, 29, 6, 37, lemon, 1, 3);
         text("LAST WARNING", x + 123, 39, 17, lemon, heavy, .5f, 216);
     }
+    if (g.walking() && !g.pose.skeleton) {
+        float sd;
+        int st = nearestStation(p.p, sd);
+        if (st >= 0 && sd < 4.f) {
+            rect(w * .5f - 170, h - 150, 340, 34, ink, .9f, 8);
+            text("G   SUBWAY   /   " + stations()[st].line, w * .5f, h - 139, 13, lemon, signage, .5f, 320);
+        }
+    }
     minimap(g);
     if (g.districtTime > 0 || midtown(p.p)) {
         float width = min(337.f, heavy.size(g.area, 18) + 43), y = g.heat ? 122 : g.warning() ? 82 : 34;
@@ -627,6 +635,36 @@ void UI::stopsPanel(const Game& g) {
     text("BACK", L + 829, y + 654, 14, milk, signage);
 }
 
+void UI::subwayPanel(const Game& g) {
+    const auto& list = stations();
+    float cx = w * .5f, y = h * .5f - 300, L = cx - 330;
+    rect(0, 0, w, h, ink, .5f);
+    rect(L - 10, y + 10, 684, 614, color(0x080a12), .77f, 9);
+    rect(L, y, 688, 614, ink, .99f, 9);
+    rect(L + 9, y, 670, 8, mint);
+    text("SUBWAY   /   RIDE THE LINE", L + 36, y + 30, 15, mint, micro);
+    text("CHOOSE A STATION", L + 36, y + 58, 36, milk, heavy);
+    int rows = (int)list.size();
+    int per = min(rows, 12);
+    int first = g.subwaySpot;
+    for (int r = 0; r < per; r++) {
+        int i = (first - per / 2 + r + rows * 3) % max(1, rows);
+        if (i < 0 || i >= rows) continue;
+        bool active = i == g.subwaySpot;
+        float topRow = y + 118 + r * 34.f;
+        rect(L + 31, topRow - 3, 620, 30, active ? lemon : iron, active ? 1 : .3f, 4);
+        text(list[i].line, L + 48, topRow + 6, 14, active ? ink : milk, heavy, 0, 400);
+        float d = len((list[i].pos - g.pose.p).flat());
+        text(fmt("%.0f M", d), L + 620, topRow + 9, 12, active ? iron : steel, signage, 1, 80);
+    }
+    key("W/S", L + 36, y + 545, 28, milk);
+    text("LINE", L + 115, y + 553, 14, milk, signage);
+    key("ENTER", L + 300, y + 545, 28, lemon);
+    text("RIDE", L + 392, y + 553, 14, lemon, signage);
+    key("G/ESC", L + 520, y + 545, 28, milk);
+    text("BACK", L + 612, y + 553, 14, milk, signage);
+}
+
 void UI::draw(const Game& g) {
     if (g.mode == SKYLINE) {
         rect(28, 28, 340, 79, ink, .92f, 6);
@@ -640,6 +678,10 @@ void UI::draw(const Game& g) {
     }
     if (g.mode == DIRECTORY) {
         stopsPanel(g);
+        return;
+    }
+    if (g.mode == SUBWAY) {
+        subwayPanel(g);
         return;
     }
     if (g.mode == GARAGE)

@@ -1423,6 +1423,64 @@ int checks() {
         verify(thug.aggro > 0 || thug.fall > 0, "Thug engages the player on foot");
     }
 
+    // Subway + road rage (issue #5).
+    {
+        verify(!stations().empty(), "Subway stations are loaded from the survey entrances");
+        g.reset(true);
+        k.clear();
+        if (!stations().empty()) {
+            int here = 0;
+            float d0 = 1e9f;
+            nearestStation(g.pose.p, d0);
+            // Teleport on foot to the nearest station entrance and open the picker.
+            float dd;
+            here = nearestStation(g.pose.p, dd);
+            g.changeTravel(ON_FOOT);
+            g.pose.p = stations()[here].pos;
+            g.pose.p.y = floorLevel(g.pose.p);
+            k.tap[GRAB] = true;
+            advance(g, k, 1);
+            verify(g.mode == SUBWAY, "Subway picker opens on foot at a station entrance");
+            // Ride to a different station.
+            int dest = (here + 5) % (int)stations().size();
+            g.subwaySpot = dest;
+            k.tap[ENTER] = true;
+            advance(g, k, 1);
+            float travelled = len((g.pose.p - stations()[dest].pos).flat());
+            verify(g.mode == RIDE && travelled < 12.f, "Riding the subway travels between stations");
+        }
+        // Road rage: a hard hit on another car ejects its angry driver.
+        g.reset(true);
+        k.clear();
+        k.tap[GRAB] = true;
+        advance(g, k, 1);
+        if (g.driving() && g.street.controlled >= 0) {
+            int other = -1;
+            for (int i = 0; i < (int)g.street.cars.size(); i++)
+                if (i != g.street.controlled && g.street.cars[i].kind != AMBULANCE &&
+                    !motorbike(g.street.cars[i].kind) && g.street.cars[i].track >= 0) {
+                    other = i;
+                    break;
+                }
+            if (other >= 0) {
+                auto& oc = g.street.cars[other];
+                oc.p = g.pose.p + forward(g.pose.yaw) * 6.f;
+                oc.p.y = floorLevel(oc.p);
+                oc.yaw = g.pose.yaw + PI;
+                oc.speed = 0;
+                g.carImpact(oc.p, -forward(g.pose.yaw), 9.f, other);
+                bool angry = false;
+                for (auto& w : g.street.people)
+                    if (w.displaced && w.driverOf == other && w.aggro > 0) angry = true;
+                verify(angry, "A fender-bender makes the other driver get out angry");
+            } else {
+                verify(false, "Road rage check needs a traffic car");
+            }
+        } else {
+            verify(false, "Road rage check needs a drivable car");
+        }
+    }
+
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;
 }
