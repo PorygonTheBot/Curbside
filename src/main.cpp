@@ -38,9 +38,12 @@ int launchCheck(WindowGL& app) {
     while (app.running && drawn < frames) {
         app.pump(keys);
         if (!app.running) break;
+        // Render only: no swap, so the check cannot wait on a display that a
+        // headless CI machine never draws. The event pump is what matters.
         renderFrame(game, app, keys);
-        app.swap();
         ++drawn;
+        printf("launch check frame %d\n", drawn);
+        fflush(stdout);
     }
     if (!app.running) {
         printf("The window closed during the launch check.\n");

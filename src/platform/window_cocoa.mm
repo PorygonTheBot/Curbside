@@ -161,7 +161,9 @@ void WindowGL::init(bool hidden) {
                 fail("Curbside needs OpenGL 3.3. Update macOS and try again.");
         }
 
-        GLint swapInterval = 1;
+        // A hidden window (--smoke, --launch-check) has nothing to present to,
+        // and waiting for a display that never draws blocks the caller.
+        GLint swapInterval = hidden ? 0 : 1;
         [context setValues:&swapInterval forParameter:NSOpenGLCPSwapInterval];
 
         GameDelegate* delegate = [[GameDelegate alloc] init];
