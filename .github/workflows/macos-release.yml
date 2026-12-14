@@ -1,15 +1,17 @@
 name: macOS release
 
 # Build the universal macOS bundle and attach it to the requested release.
-# Manually dispatched: the workflow builds from main (the macOS port landed
-# after v1.1.0, whose tag predates this workflow file).
+# Runs on every published release, or manually with an explicit tag.
+# It builds from main (a release tag can predate a workflow file change).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to attach the macOS asset to (e.g. v1.1.0)"
+        description: "Release tag to attach the macOS asset to (e.g. v1.2.1)"
         required: true
-        default: "v1.1.0"
+        default: "v1.2.1"
+  release:
+    types: [published]
 
 jobs:
   macos:
@@ -36,7 +38,7 @@ jobs:
 
       - name: Ad-hoc sign and zip
         run: |
-          VERSION="${{ inputs.tag }}"
+          VERSION="${{ inputs.tag || github.event.release.tag_name }}"
           VERSION="${VERSION#v}"
           codesign --force --deep --sign - --options runtime build/macos/Curbside.app
           codesign --verify --deep --strict build/macos/Curbside.app
@@ -46,5 +48,6 @@ jobs:
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag }}
+          tag_name: ${{ inputs.tag || github.event.release.tag_name }}
+          overwrite: true
           files: Curbside-*-macos-universal.zip

@@ -1,8 +1,8 @@
 name: Windows release
 
 # Build the x64 Windows binaries and attach them to the requested release.
-# Manually dispatched, same shape as the macOS workflow: builds from main
-# (a release tag may predate this workflow) and uploads to the given tag.
+# Runs on every published release, or manually with an explicit tag.
+# Same shape as the macOS workflow: builds from main and uploads to that tag.
 on:
   workflow_dispatch:
     inputs:
@@ -10,6 +10,8 @@ on:
         description: "Release tag to attach the Windows asset to (e.g. v1.2.1)"
         required: true
         default: "v1.2.1"
+  release:
+    types: [published]
 
 jobs:
   windows:
@@ -40,7 +42,7 @@ jobs:
       - name: Zip release files
         shell: pwsh
         run: |
-          $version = "${{ inputs.tag }}".TrimStart('v')
+          $version = "${{ inputs.tag || github.event.release.tag_name }}".TrimStart('v')
           Compress-Archive -Path Curbside.exe, CurbsideCLI.exe, README.md, NOTICE `
             -DestinationPath "Curbside-$version-windows-x64.zip" -CompressionLevel Optimal
           Get-FileHash "Curbside-$version-windows-x64.zip" -Algorithm SHA256
@@ -48,5 +50,6 @@ jobs:
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag }}
+          tag_name: ${{ inputs.tag || github.event.release.tag_name }}
+          overwrite: true
           files: Curbside-*-windows-x64.zip
