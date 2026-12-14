@@ -18,9 +18,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Build from main: the tag being released predates the macOS port, and
+      # checking out a ref without this workflow cancels the job instantly.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: main
           fetch-depth: 1
 
       - name: Configure (universal arm64 + x86_64, min macOS 11)
