@@ -108,7 +108,25 @@ elseif(APPLE)
     set_target_properties(CurbsideCLI PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
-    set(CURBSIDE_VERSION "1.4.0" CACHE STRING "Bundle marketing version")
+    # Bundle version: a downloaded app must report the release it came from, so
+    # default to the git tag (CI passes the tag explicitly because it checks out
+    # without tags) and fall back to a -dev marker rather than a stale number.
+    set(CURBSIDE_VERSION "" CACHE STRING "Bundle marketing version (defaults to the git tag)")
+    if (NOT CURBSIDE_VERSION)
+        find_package(Git QUIET)
+        if (GIT_FOUND)
+            execute_process(COMMAND ${GIT_EXECUTABLE} describe --tags --abbrev=0
+                            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                            OUTPUT_VARIABLE CURBSIDE_TAG
+                            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        endif()
+        if (CURBSIDE_TAG)
+            string(REGEX REPLACE "^v" "" CURBSIDE_VERSION "${CURBSIDE_TAG}")
+        else()
+            set(CURBSIDE_VERSION "0.0.0-dev")
+        endif()
+        message(STATUS "Curbside bundle version: ${CURBSIDE_VERSION}")
+    endif()
     set_source_files_properties(res/Curbside.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     add_executable(Curbside MACOSX_BUNDLE src/main.cpp res/Curbside.icns $<TARGET_OBJECTS:curbside_core>)
     target_link_libraries(Curbside PRIVATE curbside_core)

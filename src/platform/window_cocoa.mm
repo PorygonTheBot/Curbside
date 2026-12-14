@@ -45,7 +45,7 @@ namespace {
     app = value;
 }
 
-- (NSSize)window:(NSWindow*)sender willResizeToSize:(NSSize)frameSize {
+- (NSSize)windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize {
     // frameSize is the outer size in points; the title bar adds a roughly
     // constant strip, so clamp on the content size instead.
     NSRect content = [sender contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
@@ -255,9 +255,14 @@ void WindowGL::pump(Input& in) {
     // A stream of motion events must not indefinitely delay a frame.
     @autoreleasepool {
         for (int count = 1024; count > 0 && running; --count) {
+            // The three-argument nextEventMatchingMask:untilDate:dequeue: is
+            // long deprecated and macOS 26 no longer implements it: the call
+            // throws "unrecognized selector" and aborts the app on the first
+            // frame. Always use the four-argument run-loop-mode form.
             NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                 untilDate:[NSDate distantPast]
-                                                   dequeue:YES];
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
             if (!event) break;
             BOOL ours = [event window] == nil || [event window] == win;
             auto setMouse = [&] {

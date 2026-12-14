@@ -26,6 +26,9 @@ int smoke(WindowGL& app) {
     constexpr int frames = 900;
     auto start = std::chrono::steady_clock::now();
     for (int frame = 0; frame < frames; frame++) {
+        // Drive the platform event loop too: a window API that the OS dropped
+        // (or a broken pump) must fail this check, not the first launch.
+        app.pump(in);
         if (frame == 5 || frame == 10) in.tap[RIGHT] = true;
         if (frame == 15) in.tap[ENTER] = true;
         if (frame >= 16 && frame < 180) in.held[W] = true;
