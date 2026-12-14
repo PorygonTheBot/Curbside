@@ -89,6 +89,9 @@ struct Game {
     // The impulse also transfers to the suspended body and the other car.
     void carImpact(V point, V normal, float closing, int other = -1);
     void drive(const Input& in);
+    // Lay a dark stripe under a spinning tyre and keep the list bounded.
+    void skid(V p, V dir, float width);
+    float lastSkid = 0;
     // Foot combat runs on the physics clock. Each action has a windup, a
     // single contact frame and recovery. No hit is awarded on key press alone.
     struct Fighter {

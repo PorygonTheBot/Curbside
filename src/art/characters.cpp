@@ -299,6 +299,26 @@ void drawImpacts(const Pose& p, bool blood) {
                 }
             }
         }
+    // Rear-tyre rubber, with the smoke still coming off the fresh end.
+    if (p.skids)
+        for (auto& mark : *p.skids) {
+            float t = p.time - mark.time;
+            if (t < 0 || t > 9) continue;
+            V side = rightOf(mark.dir) * (mark.width * .5f);
+            V nose = mark.p + mark.dir * .21f, tail = mark.p - mark.dir * .21f;
+            float fade = smooth((9 - t) * .8f);
+            V shade = color(0x17171d) * fade;
+            tri(nose + side, tail + side, tail - side, shade, PAINT, Y);
+            tri(nose + side, tail - side, nose - side, shade, PAINT, Y);
+            if (t < .8f) {
+                float rise = smooth(1 - t / .8f);
+                for (int i = 0; i < 2; i++) {
+                    V c = mark.p + mark.dir * (.26f * i) + Y * (t * (1.7f + .6f * i) + .13f);
+                    float s = (.17f + t * 1.15f) * (.6f + .4f * rise);
+                    orb(c, {s, s * .82f, s}, mix(color(0x878d96), color(0xc6cad0), rise), 7, 4);
+                }
+            }
+        }
     auto& a = p.arcade;
     if (a.flash > 0 && a.spark && !a.hit) {
         float t = .14f - a.flash;

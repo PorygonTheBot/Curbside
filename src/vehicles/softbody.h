@@ -91,5 +91,7 @@ struct Rig {
     V drift;
     bool fresh = true;
     void hit(V local, V inward, float closing);
-    void tick(V p, float yaw, float speed, int model, float rack, bool player, bool handbrake);
+    // wheelspin is the extra rear-axle rate (rad/s) while the tyres are lit up.
+    void tick(V p, float yaw, float speed, int model, float rack, bool player, bool handbrake,
+              float wheelspin = 0);
 };
