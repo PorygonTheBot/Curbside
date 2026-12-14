@@ -411,6 +411,7 @@ void UI::play(const Game& g) {
         rect(x + 133, 26, 122, 5, flash ? blue : red);
         text("HEAT", x + 30, 44, 19, milk, heavy);
         for (int i = 0; i < 4; i++) rect(x + 122 + i * 24, 42, 17, 21, i < g.heat ? red : iron, 1, 5);
+        text(fmt("%d/4", g.heat), x + 232, 43, 13, lemon, heavy, 1);
         string status = g.caught > .08f ? "BUST IN PROGRESS"
                         : g.escape > .12f
                             ? "LOSING THEM"

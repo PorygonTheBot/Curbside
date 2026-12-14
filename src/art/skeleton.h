@@ -67,4 +67,5 @@ struct Extra {
     bool mounted = false;
     std::shared_ptr<const LoosePose> wrecked{};
     int helmet = -1;
+    bool swat = false;
 };

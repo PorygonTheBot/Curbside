@@ -1429,8 +1429,40 @@ int checks() {
         bool armed = w.heat >= 2;
         w.report(2);
         int vans = 0;
-        for (auto& c : w.street.cars) vans += c.kind == VAN && c.chasing;
+        bool armoured = true;
+        for (auto& c : w.street.cars) {
+            if (c.kind != VAN || !c.chasing) continue;
+            ++vans;
+            armoured &= c.swat;
+        }
+        bool sirenHeard = false;
+        float siren = w.street.sirenLevel(w.pose.p, sirenHeard);
         verify(armed && w.heat >= 3 && vans >= 2, "A third strike calls in the SWAT vans");
+        verify(vans >= 2 && armoured, "SWAT vans carry the black armoured livery flag");
+        verify(sirenHeard && siren > .05f, "Chasing police vehicles sound their siren");
+        // Ramming a cruiser is an immediate strike (#16).
+        Game r;
+        r.spot = stopCount - 2;
+        r.relocate(r.spot, true);
+        r.mode = RIDE;
+        Input q;
+        q.tap[GRAB] = true;
+        advance(r, q, 1);
+        if (r.driving() && r.street.controlled >= 0) {
+            Vehicle cop;
+            cop.kind = PATROL;
+            cop.p = r.pose.p + forward(r.pose.yaw) * 3.f;
+            cop.p.y = floorLevel(cop.p);
+            cop.yaw = r.pose.yaw + PI;
+            r.street.cars.push_back(cop);
+            int copIndex = (int)r.street.cars.size() - 1;
+            int before = r.heat;
+            r.street.cars[r.street.controlled].rig.state.flash = 0;
+            r.carImpact(r.pose.p, -forward(r.pose.yaw), 9.f, copIndex);
+            verify(r.heat == before + 1 && r.street.cars[copIndex].vehicleDamage > 0,
+                   "Ramming a police car adds one strike");
+        } else
+            verify(false, "Police strike checks need a drivable car");
     }
 
     // Map (issue #2): projection sanity + directory navigation/travel.

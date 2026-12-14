@@ -77,7 +77,8 @@ struct Game {
         if (collisionTime <= 0) report(1);
         collisionTime = 1.5f;
     }
-    void report(int severity);
+    // A direct strike skips the minor-incident amnesty (hitting a police car).
+    void report(int severity, bool direct = false);
     bool footChase = false;
     bool officers();
     void pursue();

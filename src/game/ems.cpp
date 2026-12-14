@@ -352,6 +352,15 @@ float Street::sirenLevel(V player, bool& hear) const {
         best = max(best, .55f);
         hear = true;
     }
+    // Cruisers and SWAT vans in an active pursuit run their own siren (#16).
+    for (const auto& c : cars) {
+        if (!c.chasing || !(policeVehicle(c.kind) || c.swat)) continue;
+        float d = len((c.p - player).flat());
+        if (d >= 95.f) continue;
+        float level = limit(1.f - d / 95.f, 0.f, 1.f) * .9f;
+        best = max(best, level);
+        hear = true;
+    }
     return best;
 }
 

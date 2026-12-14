@@ -532,7 +532,7 @@ bool Street::dispatchOnFoot(int carIndex, V target) {
     Civilian& w = people[c.officer];
     w = Civilian{};
     // An armoured van drops a SWAT officer: tougher and carrying a rifle.
-    if (c.kind == VAN && c.chasing) {
+    if (c.swat) {
         w.swat = true;
         w.health = 190.f;
         w.fire = .5f;
@@ -572,6 +572,7 @@ void Street::snapshot(Pose& p) const {
                            0,
                            c.occupied(),
                            c.fallen});
+        p.scene.back().swat = c.swat;
     }
     for (auto& w : people)
         if (w.mode != SEATED && len(w.p - p.p) < 58)

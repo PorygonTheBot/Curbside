@@ -282,10 +282,10 @@ void Game::clearPursuit() {
     nearestCop = 1000;
 }
 
-void Game::report(int severity) {
+void Game::report(int severity, bool direct) {
     // Minor incidents expire after a quiet spell. Major incidents
     // and further infractions during a chase go straight to dispatch.
-    if (!heat && severity == 1 && ++incidents < 3) {
+    if (!direct && !heat && severity == 1 && ++incidents < 3) {
         incidentTime = amnesty;
         return;
     }
@@ -326,13 +326,13 @@ void Game::report(int severity) {
         auto& c = street.cars[pick];
         if (best > 46.f) {
             // Dispatch from a free stretch of street, preserving the side of the river.
-            V target = pose.p.flat() - forward(cameraYaw) * (24 + active * 6.f);
+            V target = pose.p.flat() - forward(cameraYaw) * (26 + active * 6.f);
             float score = 1e7f;
             for (auto& lane : street.routes) {
                 for (float s = 0; s < lane.length; s += 6) {
                     V p = lane.point(s);
                     float distance = len(p - pose.p.flat()), cost = len(p - target);
-                    if (distance < 18 || distance > 45 || cost >= score || solidCar(p, heading(pose.p - p)))
+                    if (distance < 20 || distance > 47 || cost >= score || solidCar(p, heading(pose.p - p)))
                         continue;
                     bool free = true;
                     for (auto& v : street.cars)
@@ -596,12 +596,12 @@ void Game::swatSquad() {
         street.parked({-320, 0, -47}, Z, VAN);
         auto& c = street.cars.back();
         float best = 1e7f;
-        V target = pose.p.flat() - forward(cameraYaw) * (26.f + 7.f * n);
+        V target = pose.p.flat() - forward(cameraYaw) * (36.f + 9.f * n);
         for (auto& lane : street.routes) {
             for (float s = 0; s < lane.length; s += 6) {
                 V p = lane.point(s);
                 float distance = len(p - pose.p.flat()), cost = len(p - target);
-                if (distance < 22 || distance > 52 || cost >= best || solidCar(p, heading(pose.p - p)))
+                if (distance < 30 || distance > 64 || cost >= best || solidCar(p, heading(pose.p - p)))
                     continue;
                 bool free = true;
                 for (auto& v : street.cars)
@@ -614,6 +614,7 @@ void Game::swatSquad() {
         c.p.y = floorLevel(c.p);
         c.speed = 0;
         c.yaw = heading(pose.p - c.p);
+        c.swat = true;
         c.chasing = true;
         c.track = c.merge = -1;
         c.planTime = c.stuck = 0;
@@ -873,12 +874,19 @@ void Game::carImpact(V point, V normal, float closing, int other) {
         return limit((local.x * inward.z - local.z * inward.x) * speed * .063f, -1.74f, 1.74f);
     };
     float severity = closing;
+    bool copStrike = false;
     if (other >= 0) {
         auto& target = street.cars[other];
         if (motorbike(target.kind))
             severity *= .26f;
         else {
             severity *= target.kind == VAN ? .94f : .79f;
+            // Ramming a cruiser or SWAT van is one strike on the spot (#16).
+            // Ramming a stopped cruiser is a strike; a head-on collision with
+            // moving traffic is just a crash (#16).
+            copStrike = closing >= 5.f && abs(target.speed) < 2.5f &&
+                        dot(normal, car.facingDir()) < -.4f &&
+                        (policeVehicle(target.kind) || target.swat);
             target.addDamage(limit((closing - 2.2f) * .95f, 0.f, 22.f));
             load(target, -normal, closing * (car.kind == VAN ? .99f : .79f));
             if (closing > 6.f) {
@@ -904,6 +912,9 @@ void Game::carImpact(V point, V normal, float closing, int other) {
         wreck.award = int(closing * 2.237f + .5f);
         say("IMPACT    /    Z   REPLAY", 2.05f);
     }
+    // Report last: dispatch can grow the vehicle list, and the references
+    // above must stay valid until the impact is fully resolved.
+    if (copStrike) report(1, true);
 }
 
 void Game::drive(const Input& in) {

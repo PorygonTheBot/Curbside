@@ -72,6 +72,8 @@ struct Vehicle {
     // car will not accelerate. Motorcycles keep their spill model instead.
     float vehicleDamage = 0;
     int officer = -1;
+    // Armoured SWAT van: a black VAN with a light bar, siren and officers.
+    bool swat = false;
     // Ambulance unit that owns this vehicle, or -1 for ordinary traffic.
     int medic = -1;
     float door = 0, doorSide = -1, redeploy = 0;
