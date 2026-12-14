@@ -8,3 +8,11 @@ curbside.log
 *.ilk
 *.obj
 *.pdb
+
+# macOS artifacts
+*.app/
+CurbsideCLI
+Curbside-*-macos-*.zip
+.DS_Store
+
+__pycache__/
