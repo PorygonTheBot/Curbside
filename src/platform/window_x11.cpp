@@ -1,5 +1,5 @@
 // Linux: X11 window and GLX context.
-#ifndef _WIN32
+#if defined(__linux__) && !defined(__APPLE__)
 
 #include "platform/window.h"
 
