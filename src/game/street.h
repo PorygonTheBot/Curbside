@@ -178,4 +178,5 @@ struct Street {
     void startLoading(int u, int patient);
     void nextPatient(int u, V player);
     void emergency(V player, V look);
+    float sirenLevel(V player, bool& hear) const;
 };

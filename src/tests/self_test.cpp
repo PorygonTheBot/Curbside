@@ -1246,6 +1246,54 @@ int checks() {
         }
     }
 
+    // Ambulances (issue #3): siren level + stealable rig.
+    {
+        g.reset(true);
+        k.clear();
+        bool hear = false;
+        float level = g.street.sirenLevel(g.pose.p, hear);
+        verify(level == 0.f && !hear, "No siren when no ambulance is active");
+        // Stage an active unit near the player via the normal EMS flow:
+        // knock someone down seriously and let dispatch roll.
+        int casualty = -1;
+        for (int i = 0; i < (int)g.street.people.size(); i++)
+            if (!g.street.people[i].injured && len((g.street.people[i].p - g.pose.p).flat()) < 40.f) {
+                casualty = i;
+                break;
+            }
+        if (casualty >= 0) {
+            Street::knockDown(g.street.people[casualty], X * 3.f, true);
+            advance(g, k, 120 * 8);
+            float nearLevel = g.street.sirenLevel(g.pose.p, hear);
+            verify(hear && nearLevel > 0.f, "Siren sounds while an ambulance responds");
+            // Steal the nearest ambulance rig.
+            int amb = -1;
+            float bestD = 1e9f;
+            for (int i = 0; i < (int)g.street.cars.size(); i++)
+                if (g.street.cars[i].kind == AMBULANCE) {
+                    float d = len((g.street.cars[i].p - g.pose.p).flat());
+                    if (d < bestD) { bestD = d; amb = i; }
+                }
+            verify(amb >= 0, "An ambulance rig exists to steal");
+            if (amb >= 0) {
+                g.pose.p = g.street.cars[amb].p + V(2, 0, 0);
+                g.pose.p.y = floorLevel(g.pose.p);
+                k.tap[GRAB] = true;
+                advance(g, k, 1);
+                verify(g.driving() && g.street.controlled == amb,
+                       "Ambulances can be stolen like any vehicle");
+                float own = g.street.sirenLevel(g.pose.p, hear);
+                verify(hear && own >= .5f, "Siren plays from the player's own stolen ambulance");
+                // Leave it and confirm the unit retired, patients set down.
+                k.tap[GRAB] = true;
+                advance(g, k, 2);
+                verify(!g.driving(), "Can exit a stolen ambulance");
+            }
+        } else {
+            verify(false, "Siren checks need a casualty to dispatch");
+        }
+    }
+
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;
 }

@@ -335,6 +335,26 @@ void Street::nextPatient(int u, V player) {
     ems.news = "AMBULANCE   /   TO " + ems.hospital;
 }
 
+float Street::sirenLevel(V player, bool& hear) const {
+    float best = 0.f;
+    hear = false;
+    for (int u = 0; u < Ems::units; u++) {
+        const auto& m = ems.unit[u];
+        if (!ems.active(u) || m.car < 0 || m.car >= (int)cars.size()) continue;
+        float d = len((cars[m.car].p - player).flat());
+        if (d < 95.f) {
+            float level = limit(1.f - d / 95.f, 0.f, 1.f);
+            if (level > best) best = level;
+            hear = true;
+        }
+    }
+    if (controlled >= 0 && controlled < (int)cars.size() && cars[controlled].kind == AMBULANCE) {
+        best = max(best, .55f);
+        hear = true;
+    }
+    return best;
+}
+
 void Street::emergency(V player, V look) {
     runTows(player);
     ems.sinceShot += step;
@@ -347,7 +367,19 @@ void Street::emergency(V player, V look) {
                      cars[m.car].medic == u;
         if (!valid) m.car = -1;
         if (!valid && ems.active(u)) {
+            // The ambulance was stolen (player took it): patients are set
+            // down where they lie, the crew drops the call, unit resets.
+            for (int k = 0; k < m.aboard; k++) {
+                int i = m.patients[k];
+                if (i >= 0 && i < (int)people.size()) {
+                    people[i].mode = CIVILIAN;
+                    people[i].medic = -1;
+                    people[i].carried = false;
+                }
+            }
+            if (m.target >= 0 && m.target < (int)people.size()) people[m.target].medic = -1;
             m = Ems::Unit{};
+            if (ems.news.empty()) ems.news = "AMBULANCE STOLEN";
             continue;
         }
         if (m.target >= 0 && (m.target >= (int)people.size() || !people[m.target].injured ||

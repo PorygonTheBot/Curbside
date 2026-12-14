@@ -600,7 +600,7 @@ int Street::nearest(V p, bool motoOnly) const {
     float distance = motoOnly ? 6.5f : 4.37f;
     int id = -1;
     for (int i = 0; i < (int)cars.size(); i++) {
-        if (i == controlled || (motoOnly && !motorbike(cars[i].kind)) || cars[i].kind == AMBULANCE) continue;
+        if (i == controlled || (motoOnly && !motorbike(cars[i].kind))) continue;
         float d = len(p - cars[i].p);
         if (d < distance) {
             distance = d;

@@ -202,6 +202,17 @@ void Audio::synthesize(int16_t* pcm, int frames) {
              (.51f * sinf(motoPhase) + sinf(motoPhase * 2) + (.24f + .39f * clutch) * sinf(4 * motoPhase) +
               .125f * sinf(6 * motoPhase) + .52f * filtered);
         y += .048f * drift * (hiss + sinf(5811 * t));
+        {
+            float target = siren.load();
+            sirenGain += (target - sirenGain) * .004f;
+            if (sirenGain > .003f) {
+                float sweep = .5f + .5f * sinf(((clock % 54000) / 54000.f) * TAU);
+                float freq = 640.f + 470.f * sweep;
+                sirenPhase = fmodf(sirenPhase + TAU * freq / 44100.f, TAU);
+                float wail = sinf(sirenPhase) + .35f * sinf(2 * sirenPhase) + .12f * sinf(3 * sirenPhase);
+                y += sirenGain * .085f * wail;
+            }
+        }
         if (beat) {
             int b = clock / 7200, bar = b % 16;
             float u = (clock % 7200) / 44100.f;
