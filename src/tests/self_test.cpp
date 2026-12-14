@@ -2,6 +2,7 @@
 
 #include "app/frame_pacing.h"
 #include "audio/audio.h"
+#include "game/daynight.h"
 #include "art/skeleton.h"
 #include "core/math.h"
 #include "game/game.h"
@@ -1292,6 +1293,51 @@ int checks() {
         } else {
             verify(false, "Siren checks need a casualty to dispatch");
         }
+    }
+
+    // Time of day (issue #7): clock rate, keyframes, continuity, F7 skip.
+    {
+        DayNight dn;
+        float h0 = dn.clockHours;
+        dn.advance(50.f);  // ~1 game hour at 20 min/day
+        verify(dn.clockHours > h0 + .95f && dn.clockHours < h0 + 1.05f,
+               "Day cycle runs at ~20 real minutes per day");
+        auto at = [&](float hour) {
+            DayNight d;
+            d.clockHours = hour;
+            d.evaluate();
+            return d;
+        };
+        DayNight noon = at(9.f), midnight = at(0.f), dawn = at(6.2f), dusk = at(19.f);
+        verify(noon.sunDir.y > .7f && len(noon.sunDir - V(-.488f, .779f, .394f)) < .03f && noon.sunAmt > .9f &&
+               noon.night < .05f,
+               "Morning sun matches the old fixed daytime lighting");
+        verify(midnight.sunDir.y < 0.f && midnight.night > .9f && midnight.ambient > .25f &&
+               midnight.fogColor.y < noon.fogColor.y,
+               "Midnight is dark but readable with moonlight floor");
+        verify(dawn.sunAmt > .35f && dawn.sunColor.x > .7f && dusk.sunAmt > .25f && dusk.night > .35f,
+               "Dawn and dusk have warm low sun");
+        verify(at(0.f).streetlights() && !noon.streetlights(), "Streetlights come on at night only");
+        // Continuity: hourly samples never jump (no popping).
+        bool smooth = true;
+        DayNight prev = at(0.f);
+        for (float h = 1.f; h < 24.f; h += 1.f) {
+            DayNight cur = at(h);
+            if (len(cur.skyZenith - prev.skyZenith) > .45f || len(cur.sunDir - prev.sunDir) > .8f ||
+                abs(cur.night - prev.night) > .5f)
+                smooth = false;
+            prev = cur;
+        }
+        verify(smooth, "Lighting transitions are continuous through the day");
+        verify(at(8.f).label().find("8:00") != string::npos && at(19.5f).label().find("7:30") != string::npos,
+               "HUD clock label formats AM/PM");
+        // F7 debug skip advances the live clock.
+        g.reset(true);
+        k.clear();
+        float before = g.dayNight.clockHours;
+        k.tap[TIME_KEY] = true;
+        advance(g, k, 1);
+        verify(g.dayNight.clockHours > before, "F7 skips the clock forward an hour");
     }
 
     printf("%d / %d checks passed\n", tests - failed, tests);

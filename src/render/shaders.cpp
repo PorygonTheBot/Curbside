@@ -48,7 +48,8 @@ in vec3 p, n, albedo;
 flat in int mat;
 out vec4 frag;
 uniform vec3 eye,sun;
-uniform float time;
+uniform vec3 sunTint,fogTint;
+uniform float time,sunAmt,ambientDay,nightAmt,fogDensity;
 uniform mat4 lightVP,motionVP,reflectVP;
 uniform sampler2DShadow lightTex,motionTex;
 uniform sampler2D noiseTex,mirrorTex;
@@ -219,16 +220,17 @@ void main(){
     if(reflecting==0)sh*=shadows(motionTex,motionVP,p+N*.008,.000041+.000041*(1.-nd),1./2048.);
     float fres=pow(1.-sat(dot(N,V)),3.);
     float spec=pow(sat(dot(normalize(V+sun),N)),shine)*gloss;
-    vec3 sky=vec3(.61,.678,.823)*(.83+.17*N.y);
+    vec3 sky=vec3(.61,.678,.823)*(.83+.17*N.y)*mix(1.,ambientDay,.85);
     vec3 fill=vec3(.154,.102,.092)*(.59-.43*N.y)+vec3(.038,.05,.069)*sat(dot(N,-sun));
-    vec3 light=sky+fill+vec3(.606,.475,.29)*nd*sh;
+    vec3 light=sky*mix(.18,1.,ambientDay+.12)+fill+sunTint*vec3(.606,.475,.29)*nd*sh*sunAmt;
+    light+=vec3(.10,.13,.20)*nightAmt;
     if(mat==15)light+=.09;
     vec3 rgb=c*light+spec*vec3(1.,.9,.69)*sh+vec3(.112,.138,.16)*fres*(gloss+.115);
     float cameraH=smoothstep(32.,184.,abs(eye.y));
-    float fog=1.-exp(-pow(max(dist-5.,0.)*mix(p.z< -134.?.00332:.0065,.00084,cameraH),1.46));
+    float fog=1.-exp(-pow(max(dist-5.,0.)*mix(p.z< -134.?.00332:.0065,.00084,cameraH)*fogDensity,1.46));
     fog+=p.z< -134.?.105*smoothstep(274.,670.,dist):.15*smoothstep(118.,290.,dist);
     fog+=cameraH*.55*smoothstep(856.,1130.,dist);
-    vec3 haze=mix(vec3(.772,.784,.842),vec3(1.,.848,.687),pow(sat(dot(-V,sun)),4.));
+    vec3 haze=mix(fogTint,vec3(1.,.848,.687)*(0.25+0.75*sunAmt),pow(sat(dot(-V,sun)),4.));
     rgb=mix(rgb,haze,min(.934,fog));
     frag=vec4(rgb,1.);
 }
@@ -242,7 +244,8 @@ void main(){uv=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);gl_Position=vec4(
 const char* const skyFS = R"GLSL(#version 330 core
 in vec2 uv;out vec4 frag;
 uniform vec3 ahead,side,up,sun;
-uniform float time,shift;
+uniform vec3 skyZenith,skyHorizon;
+uniform float time,shift,nightAmt;
 uniform sampler2D noiseTex;
 float clouds(vec2 p){
     float v=.45*texture(noiseTex,p*.0039).x;
@@ -253,11 +256,21 @@ float clouds(vec2 p){
 void main(){
     vec3 d=normalize(ahead+(uv.x*2.-1.-shift)*side+(uv.y*2.-1.)*up);
     float v=max(0.,d.y);
-    vec3 c=mix(vec3(1.,.87,.706),vec3(.244,.593,.875),smoothstep(.024,.73,pow(v,.76)));
+    vec3 c=mix(skyHorizon,skyZenith,smoothstep(.024,.73,pow(v,.76)));
     float g=max(0.,dot(d,sun));
     vec2 p=d.xz/max(.043,v)*4.+vec2(.053*time,0.);
     c=mix(c,vec3(1.,.961,.891),smoothstep(.519,.74,clouds(p))*smoothstep(.018,.4,v)*.86);
-    c+=vec3(1.,.81,.52)*(.3*pow(g,8.)+.7*pow(g,160.)+.88*smoothstep(.9983,.9988,g));
+    c+=vec3(1.,.81,.52)*(.3*pow(g,8.)+.7*pow(g,160.)+.88*smoothstep(.9983,.9988,g))*(1.-nightAmt*.85);
+    if(nightAmt>.02){
+        vec2 sp=d.xz/max(.12,v)*22.;
+        vec2 cell=floor(sp);
+        float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+        float star=step(.9972,h)*smoothstep(.15,.5,v);
+        c+=vec3(.85,.9,1.)*star*nightAmt*1.4;
+        vec3 moonDir=normalize(vec3(-sun.x,abs(sun.y)*.8+.35,-sun.z));
+        float mg=max(0.,dot(d,moonDir));
+        c+=vec3(.75,.82,.95)*nightAmt*(.35*pow(mg,24.)+.9*smoothstep(.9992,.9997,mg));
+    }
     frag=vec4(c,1);
 }
 )GLSL";

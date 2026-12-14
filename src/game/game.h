@@ -3,6 +3,7 @@
 // Core game state and per-tick update.
 
 #include "core/math.h"
+#include "game/daynight.h"
 #include "game/pose.h"
 #include "game/records.h"
 #include "game/street.h"
@@ -16,6 +17,7 @@ struct Game {
     int bike = 0, camera = 0, railIndex = -1;
     Pose pose;
     Street street;
+    DayNight dayNight;
     V velocity;
     float ySpeed = 0, airTime = 0, railAlong = 0, railDir = 1, railCool = 0, hopBuffer = 0;
     float idleOrbit = 1, lipTime = 0, lipYaw = 0, lipSpeed = 0, landDip = 0, slope = 0, cameraYaw = 0, cameraY = 0,

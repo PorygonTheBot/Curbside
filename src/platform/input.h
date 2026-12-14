@@ -62,6 +62,7 @@ enum Key {
     ARCADE_KEY,
     BLOOD_KEY,
     SKYLINE_KEY,
+    TIME_KEY,
     KEY_COUNT
 };
 

@@ -209,7 +209,9 @@ void Street::streamCity(V p) {
         int used = 0;
         for (int wave = 0; wave < 3 && used < int(open.size()); wave++) {
             float range = wave == 0 ? (foot ? 55.f : 89.f) : wave == 1 ? (foot ? 107.f : 209.f) : radius;
-            int goal = wave == 0 ? int(open.size() * (foot ? .32f : .21f)) : int(open.size());
+            float density = foot ? nightDensity : mix(1.f, nightDensity, .6f);
+            int goal = wave == 0 ? int(open.size() * (foot ? .32f : .21f) * density)
+                                 : int(open.size() * density);
             for (auto& candidate : choices) {
                 if (used >= goal) break;
                 if (candidate.distance > range) continue;
