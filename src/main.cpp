@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
         audio.sportEngine = display.travel == MOTO ? motorPitch(display.speed)
                               : display.travel == DRIVER ? carPitch(display.speed, display.vehicleType)
                                                          : 0.f;
+        audio.engineKind = display.travel == MOTO || display.travel == DRIVER ? display.vehicleType : -1;
         {
             bool hearSiren = false;
             audio.siren = game.street.sirenLevel(display.p, hearSiren);

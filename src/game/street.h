@@ -49,6 +49,8 @@ struct Street {
         }
     } vehicles, walkers;
     float hornDelay = 0;
+    // The player's horn startles walkers and nudges stopped traffic.
+    void honked(V p);
     // Night thinning (issue #7): 1 by day, ~0.45 deep night. Scales city
     // streaming so streets quiet down after dark; cops/EMS unaffected.
     float nightDensity = 1.f;

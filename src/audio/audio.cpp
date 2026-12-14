@@ -1,5 +1,7 @@
 #include "audio/audio.h"
 
+#include "vehicles/softbody.h"
+
 #ifdef _WIN32
 #include "platform/win32.h"
 
@@ -189,18 +191,27 @@ void Audio::synthesize(int16_t* pcm, int frames) {
         float y = (filtered * .066f + hiss * .013f + (pulse < .05f ? .026f : 0)) * rolling;
         float t = clock / 44100.f;
         y += spark * (.112f * hiss + .052f * sinf(t * 6153 + hiss));
+        int kind = engineKind.load();
+        bool bike = kind >= SPORTBIKE && kind <= MOTORCOP;
+        const Timbre& voice = engineTimbre(kind);
         enginePitch += (pitch - enginePitch) * .0012f;
-        piston = fmodf(piston + TAU * (38.f + enginePitch * 123.f) / 44100.f, TAU);
-        y += limit(enginePitch * 18.f) * (.039f + .038f * accel) *
-             (.89f * sinf(piston) + .54f * sinf(2 * piston) + .45f * sinf(3 * piston) + .25f * filtered);
-        float bikeFreq = .5f * TAU * (37 + 395 * clutch);
-        motoPhase = fmodf(motoPhase + bikeFreq / 44100.f, TAU);
+        piston = fmodf(piston + TAU * (voice.base + enginePitch * voice.span) / 44100.f, TAU);
+        if (!bike && kind >= 0)
+            y += limit(enginePitch * 18.f) * (.039f + .038f * accel) *
+                 (voice.h1 * sinf(piston) + voice.h2 * sinf(2 * piston) +
+                  voice.h3 * sinf(3 * piston) + voice.h4 * sinf(4 * piston) + voice.rough * filtered);
         clutch += (motorNote - clutch) * .00091f;
-        float throttle = .052f + .039f * accel + .025f * clutch;
-        // Pulses and induction noise get brighter as the revs climb.
-        y += throttle * limit(clutch * 16.f) *
-             (.51f * sinf(motoPhase) + sinf(motoPhase * 2) + (.24f + .39f * clutch) * sinf(4 * motoPhase) +
-              .125f * sinf(6 * motoPhase) + .52f * filtered);
+        if (bike) {
+            // Bikes fire faster and carry the voice's own harmonic signature:
+            // a V-twin's uneven second pulse, an inline-four's scream.
+            float bikeFreq = .5f * TAU * (voice.base * .85f + voice.span * .82f * clutch);
+            motoPhase = fmodf(motoPhase + bikeFreq / 44100.f, TAU);
+            float throttle = .052f + .039f * accel + .025f * clutch;
+            y += throttle * limit(clutch * 16.f) *
+                 (voice.h1 * sinf(motoPhase) + voice.h2 * sinf(2 * motoPhase) +
+                  voice.h3 * sinf(3 * motoPhase) + voice.h4 * sinf(4 * motoPhase) +
+                  voice.rough * filtered);
+        }
         y += .048f * drift * (hiss + sinf(5811 * t));
         {
             float target = siren.load();
@@ -271,9 +282,25 @@ void Audio::synthesize(int16_t* pcm, int frames) {
             case REWIND:
                 y += .129f * sinf(a * (9401 - 13274 * a) + sinf(a * 121) * 4) * expf(-a * 6);
                 break;
-            case HORN:
-                y += .11f * (sinf(a * 1961) + sinf(a * 2470)) * limit((.28f - a) * 27);
+            case HORN: {
+                // Two-tone car horn with a short attack, breath and tail.
+                float env = limit(a * 55.f) * limit((.34f - a) * 9.f);
+                y += .115f * env * (sinf(a * 1961) + .82f * sinf(a * 2470) +
+                                    .38f * sinf(a * 3930) + .13f * filtered);
                 break;
+            }
+            case HORN_MOTO: {
+                // A small bike beeper: one bright note.
+                float env = limit(a * 90.f) * limit((.2f - a) * 16.f);
+                y += .085f * env * (sinf(a * 3180) + .35f * sinf(a * 6360));
+                break;
+            }
+            case HORN_TRUCK: {
+                // Air horns on a van: deep, slow and loud.
+                float env = limit(a * 30.f) * limit((.46f - a) * 7.f);
+                y += .145f * env * (sinf(a * 342) + .9f * sinf(a * 431) + .3f * sinf(a * 862));
+                break;
+            }
             case SPLASH:
                 y += .24f * (filtered + .45f * hiss) * expf(-a * 6);
                 break;
