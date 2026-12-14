@@ -1476,6 +1476,28 @@ int checks() {
                "Donut: steering swings the pinned car around");
     }
 
+    // Burnout smokescreen (#26): holding a burnout builds a cloud and hides
+    // the car from a pursuit.
+    {
+        Game b;
+        b.spot = stopCount - 2;
+        b.relocate(b.spot, true);
+        b.mode = RIDE;
+        Input n;
+        n.tap[GRAB] = true;
+        advance(b, n, 1);
+        if (b.driving()) {
+            b.heat = 2;
+            n.clear();
+            n.held[SPACE] = true;
+            n.held[W] = true;
+            advance(b, n, 320);
+            verify(b.pose.burnout && b.pose.smokescreen > 0.f && (b.escape > 0.f || b.heat == 0),
+                   "A sustained burnout builds a smokescreen that helps lose the cops");
+        } else
+            verify(false, "Burnout check needs a drivable car");
+    }
+
     // Escalated police response (issue #9): firearms at two strikes, SWAT at three.
     {
         Game e;
