@@ -564,7 +564,7 @@ void Game::policeFire() {
             if (driving() || motorcycling()) {
                 // Rounds chew the bodywork rather than the rider.
                 auto& c = street.cars[street.controlled];
-                c.addDamage(w.swat ? 8.f : 4.5f);
+                c.addDamage(w.swat ? 3.f : 1.8f);
                 pose.chassis.flash = max(pose.chassis.flash, .28f);
                 impact = max(impact, .35f);
                 audio.play(BUMP);
@@ -879,7 +879,7 @@ void Game::carImpact(V point, V normal, float closing, int other) {
             severity *= .26f;
         else {
             severity *= target.kind == VAN ? .94f : .79f;
-            target.addDamage(limit((closing - 2.2f) * .95f, 0.f, 22.f));
+            target.addDamage(limit((closing - 2.6f) * .42f, 0.f, 10.f));
             load(target, -normal, closing * (car.kind == VAN ? .99f : .79f));
             if (closing > 6.f) {
                 street.rageEject(other, pose.p);
@@ -888,7 +888,7 @@ void Game::carImpact(V point, V normal, float closing, int other) {
             target.rig.drift -= normal * min(9.7f, closing * .36f);
         }
     }
-    car.addDamage(limit((closing - 2.2f) * 1.15f, 0.f, 26.f));
+    car.addDamage(limit((closing - 2.6f) * .5f, 0.f, 12.f));
     car.rig.yawKick = load(car, normal, severity);
     impact = .27f;
     audio.play(closing > 6.6f ? CRUNCH : BUMP);
@@ -1287,7 +1287,7 @@ void Game::updateArcade(const Input& in) {
             } else {
                 c.brake = max(c.brake, .85f);
                 c.speed *= .68f;
-                c.addDamage(9.f);
+                c.addDamage(3.5f);
                 a.hit = true;
             }
         }
