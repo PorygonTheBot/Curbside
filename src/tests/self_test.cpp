@@ -13,6 +13,7 @@
 #include "game/street.h"
 #include "game/traffic.h"
 #include "platform/input.h"
+#include "vehicles/car_model.h"
 #include "vehicles/softbody.h"
 #include "world/landmarks.h"
 #include "world/layout.h"
@@ -1304,6 +1305,38 @@ int checks() {
         g.street.honked(g.pose.p);
         verify(g.street.people[id].startle > 0.f, "Honking startles nearby pedestrians");
         g.street.people.pop_back();
+    }
+
+    // Car surfing (#25): land on a roof, stand there, and ride with the car.
+    {
+        g.reset(true);
+        k.clear();
+        g.changeTravel(ON_FOOT);
+        int car = -1;
+        for (int i = 0; i < (int)g.street.cars.size(); i++)
+            if (!motorbike(g.street.cars[i].kind) && g.street.cars[i].kind != AMBULANCE) {
+                car = i;
+                break;
+            }
+        if (car >= 0) {
+            auto& c = g.street.cars[car];
+            float roof = c.p.y + silhouetteOf(c.kind).roof;
+            g.pose.p = c.p;
+            g.pose.p.y = roof + 2.f;
+            g.contact = AIR;
+            g.ySpeed = 0;
+            g.velocity = {};
+            advance(g, k, 180);
+            verify(g.walking() && abs(g.pose.p.y - roof) < .12f && g.surf == car,
+                   "Rider lands and stands on a car roof");
+            float x0 = g.pose.p.x, z0 = g.pose.p.z;
+            c.speed = 6.f;
+            advance(g, k, 60);
+            float moved = len((g.pose.p - V(x0, 0, z0)).flat());
+            verify(moved > 1.f && g.surf == car, "A moving car carries the rider on its roof");
+            c.speed = 0;
+        } else
+            verify(false, "Car-surf check needs a car");
     }
 
     // Ambulances (issue #3): siren level + stealable rig.

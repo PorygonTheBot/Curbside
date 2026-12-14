@@ -737,6 +737,7 @@ void Game::changeTravel(Travel style) {
         pose.loose.reset();
     }
     pose.travel = style;
+    surf = -1;
     pose.braking = false;
     if (style != MOTO && style != DRIVER) pose.vehicleType = TAXI;
     pose.chassis = {};
@@ -1514,6 +1515,25 @@ void Game::brawl(const Input& in) {
     if (target >= 0) me.targetHealth = street.people[target].fall ? 0 : street.people[target].health;
 }
 
+float Game::supportHeight(const V& p, int& car) const {
+    float h = ground(p);
+    car = -1;
+    for (int i = 0; i < (int)street.cars.size(); i++) {
+        const auto& c = street.cars[i];
+        if (i == street.controlled || motorbike(c.kind) || c.spill) continue;
+        V f = c.facingDir(), r = rightOf(f), d = p - c.p;
+        if (abs(dot(d, f)) > c.halfLength() + .05f || abs(dot(d, r)) > c.halfWidth() + .05f) continue;
+        float roof = c.p.y + silhouetteOf(c.kind).roof;
+        // Only a body at or above roof height stands on it; walking beside
+        // the car stays on the pavement.
+        if (p.y >= roof - .4f && roof > h) {
+            h = roof;
+            car = i;
+        }
+    }
+    return h;
+}
+
 void Game::walk(const Input& in) {
     V f = forward(pose.yaw);
     float speed = (int(in.up()) - int(in.down())) * (in.held[BOOST] ? 7.15f : 3.46f);
@@ -1548,7 +1568,16 @@ void Game::walk(const Input& in) {
         audio.play(JUMP);
     }
     move();
-    float floor = ground(pose.p);
+    int support = -1;
+    float floor = supportHeight(pose.p, support);
+    // Standing on a moving car carries the rider with it (#25).
+    if (contact == PAVEMENT && support >= 0) {
+        surf = support;
+        const auto& c = street.cars[support];
+        pose.p += c.facingDir() * (c.speed * step) + c.rig.drift * step;
+        floor = supportHeight(pose.p, support);
+    } else if (contact != AIR)
+        surf = -1;
     if (contact == PAVEMENT && floor < pose.p.y - .26f) {
         contact = AIR;
         ySpeed = 0;
@@ -1577,6 +1606,9 @@ void Game::collisions() {
     for (int k = 0; k < (int)street.cars.size(); k++) {
         auto& c = street.cars[k];
         if (k == street.controlled || len(c.p - pose.p) > 5.4f || pose.p.y > c.p.y + 1.46f) continue;
+        // Walking above a body drops onto its roof instead of being shoved off
+        // the side (#25).
+        if (walking() && (k == surf || pose.p.y >= c.p.y + silhouetteOf(c.kind).roof - .32f)) continue;
         V front = c.facingDir(), side = rightOf(front);
         if (c.spill && c.spill->age < .72f) continue;
         if (c.spill && walking()) continue;

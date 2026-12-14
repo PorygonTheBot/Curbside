@@ -128,6 +128,10 @@ struct Game {
     void updateArcade(const Input& in);
     void brawl(const Input& in);
     void walk(const Input& in);
+    // Feet-level support including car roofs (car surfing, #25). Returns the
+    // support height and the car index the player is standing on, or -1.
+    float supportHeight(const V& p, int& car) const;
+    int surf = -1;
     void collisions();
 
     void say(string s, float duration = 1.6f) {
