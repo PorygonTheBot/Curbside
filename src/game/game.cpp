@@ -2075,7 +2075,7 @@ void Game::update(const Input& in) {
     }
     if (in.tap[TIME_KEY]) {
         dayNight.clockHours = fmodf(dayNight.clockHours + 1.f, 24.f);
-        say(fmt("TIME   /   %s", dayNight.label()), 1.4f);
+        say(fmt("TIME   /   %s", dayNight.label().c_str()), 1.4f);
     }
     if (in.tap[BLOOD_KEY]) {
         blood = !blood;
