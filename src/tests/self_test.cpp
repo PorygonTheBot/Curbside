@@ -1339,6 +1339,21 @@ int checks() {
         k.tap[TIME_KEY] = true;
         advance(g, k, 1);
         verify(g.dayNight.clockHours > before, "F7 skips the clock forward an hour");
+        // Replay time of day (issue #13): the tape stores the light it was ridden in.
+        Game night;
+        night.spot = stopCount - 2;
+        night.relocate(night.spot, true);
+        night.mode = RIDE;
+        night.dayNight.clockHours = 21.5f;
+        Input n;
+        n.held[W] = true;
+        for (int i = 0; i < 96; i++) {
+            night.update(n);
+            n.consume();
+        }
+        bool lit = !night.tape.lead.empty() && night.tape.lead.back().nightAmt > .4f &&
+                   abs(night.tape.lead.back().clockHour - 21.5f) < .2f;
+        verify(lit, "Recorded replays keep the event's time of day");
     }
 
     // Map (issue #2): projection sanity + directory navigation/travel.

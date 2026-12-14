@@ -2323,6 +2323,8 @@ void Game::update(const Input& in) {
     cameraYaw += angleDiff(pose.yaw, cameraYaw) * follow(motorized() ? 6.32f : 8.4f, dt);
     cameraY = mix(cameraY, pose.p.y, follow(contact == AIR ? 8.2f : 11.f, dt));
     street.snapshot(pose);
+    // Stamped before recording so a replay shows the event's own time of day.
+    light(pose);
     tape.sample(pose);
     if ((driving() || wipeout) && wreck.tail > 0) {
         wreck.last.push_back(pose);
@@ -2331,21 +2333,25 @@ void Game::update(const Input& in) {
     }
 }
 
+void Game::light(Pose& p) const {
+    dayNight.evaluate();
+    p.clockHour = dayNight.clockHours;
+    p.sunDir = dayNight.sunDir;
+    p.sunTint = dayNight.sunColor;
+    p.sunAmt = dayNight.sunAmt;
+    p.skyZenith = dayNight.skyZenith;
+    p.skyHorizon = dayNight.skyHorizon;
+    p.fogTint = dayNight.fogColor;
+    p.fogDensity = dayNight.fogDensity;
+    p.ambient = dayNight.ambient;
+    p.nightAmt = dayNight.night;
+}
+
 Pose Game::displayPose() const {
     if (mode == PLAYBACK) return playback().get();
     if (mode != GARAGE) {
         Pose lit = pose;
-        dayNight.evaluate();
-        lit.clockHour = dayNight.clockHours;
-        lit.sunDir = dayNight.sunDir;
-        lit.sunTint = dayNight.sunColor;
-        lit.sunAmt = dayNight.sunAmt;
-        lit.skyZenith = dayNight.skyZenith;
-        lit.skyHorizon = dayNight.skyHorizon;
-        lit.fogTint = dayNight.fogColor;
-        lit.fogDensity = dayNight.fogDensity;
-        lit.ambient = dayNight.ambient;
-        lit.nightAmt = dayNight.night;
+        light(lit);
         return lit;
     }
     Pose p;
