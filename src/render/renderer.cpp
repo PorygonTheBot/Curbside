@@ -5,6 +5,7 @@
 #include "render/mesh.h"
 #include "render/shaders.h"
 #include "render/street_view.h"
+#include "world/subway.h"
 #include "vehicles/car_model.h"
 #include "world/skyline.h"
 
@@ -234,6 +235,13 @@ void Renderer::render(Camera cam, const Pose& pose, int w, int h, float shift, f
         glUniform1i(loc("reflecting"), pass);
         glEnable(GL_BLEND);
         town.draw();
+        if (pose.underground) {
+            if (subwayMeshDirty) {
+                subwayMesh.upload();
+                subwayMeshDirty = false;
+            }
+            subwayMesh.draw();
+        }
         skyline.draw(center, eye, f, pass);
         if (!pass) water.draw();
         people.draw();

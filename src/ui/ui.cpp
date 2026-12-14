@@ -10,6 +10,7 @@
 #include "vehicles/car_model.h"
 #include "vehicles/softbody.h"
 #include "world/metro.h"
+#include "world/subway.h"
 
 UI ui;
 
@@ -728,6 +729,13 @@ void renderFrame(const Game& game, WindowGL& app, const Input& keys) {
             eye.y += 15;
         }
         cam = {eye, p.p + Y * min(114.f, h * .28f), 59};
+    }
+    if (game.mode == SUBWAY) {
+        // Ride the camera down the stairs into the hall, then hold on the platform.
+        float t = smooth(game.subwayDepth);
+        cam.eye = mix(cam.eye, subwayEye(), t);
+        cam.aim = mix(cam.aim, subwayAim(), t);
+        cam.fov = mix(cam.fov, 63.f, t);
     }
     if (game.mode == RIDE && game.gaze > .001f && !p.skeleton) {
         V f = forward(game.cameraYaw);

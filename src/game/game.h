@@ -140,7 +140,9 @@ struct Game {
     void relocate(int id, bool newSession = false);
     void respawn();
     bool directory(const Input& in);
-    int subwaySpot = 0;
+    int subwaySpot = 0, subwayStation = -1;
+    // Descent blend and a clock for the underground hall.
+    float subwayDepth = 0, subwayTime = 0;
     bool subway(const Input& in);
     void rideSubway(int station);
 

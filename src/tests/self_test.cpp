@@ -18,6 +18,7 @@
 #include "world/layout.h"
 #include "world/metro.h"
 #include "world/skyline.h"
+#include "world/subway.h"
 #include "world/terrain.h"
 
 int checks() {
@@ -1541,6 +1542,9 @@ int checks() {
             k.tap[GRAB] = true;
             advance(g, k, 1);
             verify(g.mode == SUBWAY, "Subway picker opens on foot at a station entrance");
+            advance(g, k, 60);
+            verify(!subwayMesh.v.empty() && g.subwayDepth > 0.f && g.displayPose().underground,
+                   "Descending builds and shows the underground station hall");
             // Ride to a different station.
             int dest = (here + 5) % (int)stations().size();
             g.subwaySpot = dest;

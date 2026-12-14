@@ -13,6 +13,7 @@
 #include "world/layout.h"
 #include "world/metro.h"
 #include "world/props.h"
+#include "world/subway.h"
 #include "world/terrain.h"
 
 void Game::balanceMotorcycle(float speed, float request, float acceleration, bool inAir) {
@@ -1755,13 +1756,22 @@ bool Game::subway(const Input& in) {
         int here = nearestStation(pose.p, d);
         if (here < 0 || d > 4.f) return false;
         subwaySpot = here;
+        subwayStation = here;
+        subwayDepth = 0;
+        subwayTime = 0;
+        buildSubwayStation(list[here].pos, list[here].yaw, list[here].line);
         mode = SUBWAY;
         audio.play(TICK);
+        say("DOWN TO THE PLATFORM", 1.8f);
         return true;
     }
+    subwayDepth = min(1.f, subwayDepth + step * 1.75f);
+    subwayTime += step;
     if (in.tap[GRAB] || in.tap[SPOTS] || in.tap[ESCAPE] || in.tap[PAUSE]) {
         mode = RIDE;
+        subwayDepth = 0;
         audio.play(TICK);
+        say("BACK ON THE STREET", 1.4f);
         return true;
     }
     int delta = (in.tap[DOWN] || in.tap[S]) - (in.tap[UP] || in.tap[W]);
@@ -2476,6 +2486,18 @@ void Game::light(Pose& p) const {
 
 Pose Game::displayPose() const {
     if (mode == PLAYBACK) return playback().get();
+    if (mode == SUBWAY) {
+        Pose p = pose;
+        p.p = subwayStand(p.yaw);
+        p.travel = ON_FOOT;
+        p.skeleton.reset();
+        p.underground = true;
+        p.time = now;
+        p.nightAmt = .15f;
+        p.sunAmt = .1f;
+        p.ambient = 1.f;
+        return p;
+    }
     if (mode != GARAGE) {
         Pose lit = pose;
         light(lit);
