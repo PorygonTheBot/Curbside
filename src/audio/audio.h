@@ -1,6 +1,7 @@
 #pragma once
 
-// Procedural audio: PulseAudio on Linux (loaded at runtime), waveOut on Windows.
+// Procedural audio: PulseAudio on Linux (runtime-loaded), waveOut on Windows,
+// CoreAudio on macOS.
 
 #include <atomic>
 #include <thread>
