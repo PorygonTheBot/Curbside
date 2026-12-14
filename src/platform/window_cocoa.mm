@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <unistd.h>
+
 #include <ApplicationServices/ApplicationServices.h>
 #include <Cocoa/Cocoa.h>
 
@@ -13,9 +15,17 @@
 
 namespace {
 
+// A modal panel waits for a click that no automated run can give it, so show
+// one only when nothing else can carry the message: a Finder launch, where
+// stderr goes nowhere. Anything started from a terminal reads stderr instead.
+bool wantsDialog() {
+    if (getenv("CURBSIDE_NO_DIALOG")) return false;
+    return !isatty(STDERR_FILENO);
+}
+
 [[noreturn]] void fail(const char* message) {
     std::fprintf(stderr, "%s\n", message);
-    NSRunAlertPanel(@"Curbside", [NSString stringWithUTF8String:message], @"OK", nil, nil);
+    if (wantsDialog()) NSRunAlertPanel(@"Curbside", [NSString stringWithUTF8String:message], @"OK", nil, nil);
     std::exit(1);
 }
 }  // namespace
@@ -138,7 +148,16 @@ void WindowGL::init(bool hidden) {
             NSOpenGLPFAAccelerated,   0,
         };
         NSOpenGLPixelFormat* format = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
-        if (!format) fail("No OpenGL 3.3+ core pixel format is available on this Mac.");
+        if (!format) {
+            // CI machines have no accelerated OpenGL at all. A check run there
+            // reports "skipped" so the caller can carry on; a player needs the
+            // real message.
+            if (hidden) {
+                std::fprintf(stderr, "No OpenGL 3.3+ core pixel format on this machine; skipping the window check.\n");
+                return;
+            }
+            fail("No OpenGL 3.3+ core pixel format is available on this Mac.");
+        }
 
         GameView* view = [[GameView alloc] initWithFrame:content pixelFormat:format];
         if (!view) fail("Cannot create the OpenGL view.");

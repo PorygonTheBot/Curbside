@@ -31,6 +31,9 @@ namespace {
 // app can launch on this OS at all - window, GL context, first event pump -
 // without the cost of a full gameplay render pass, so CI can run it per push.
 int launchCheck(WindowGL& app) {
+#if defined(__APPLE__)
+    if (!app.glCtx) return 0;  // no OpenGL here (a CI runner); init said so
+#endif
     Game game;
     Input keys;
     constexpr int frames = 30;
