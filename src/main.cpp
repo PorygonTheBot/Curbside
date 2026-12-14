@@ -1,5 +1,5 @@
 // CURBSIDE   /   HUDSON RUN     |     New York and Jersey City, 1999
-// Open-world freestyle game. Linux, C++17, OpenGL 3.3.
+// Open-world freestyle game. Linux and Windows, C++17, OpenGL 3.3.
 // Build, run and controls: see README.md.
 //
 //   ./Curbside          play
@@ -31,11 +31,14 @@ int main(int argc, char** argv) {
         makeWorld();
         return checks();
     }
+#ifndef _WIN32
     // Limit the software fallback's thread pool on systems without GPU acceleration.
     setenv("LP_NUM_THREADS", "2", 0);
+#endif
     FrameGuard guard;
     if (!checkGL) guard.start();
     WindowGL app;
+    app.heartbeat = [&guard] { ++guard.frames; };
     app.init(checkGL);
     renderer.offscreen = checkGL;
     makeWorld();

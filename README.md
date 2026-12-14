@@ -6,17 +6,52 @@
 > (an earlier copy of the same game is at
 > <https://gist.github.com/velocityfactor/a34861a181add505ff548fae9fab5d6b>).
 > The game design, code and embedded data come from that original. This repository
-> splits it into a `src/` tree with a Makefile and adds self-tests; it is not
-> affiliated with the original authors. See [NOTICE](NOTICE).
+> splits it into a `src/` tree with a Makefile, adds self-tests and a native
+> Windows port; it is not affiliated with the original authors. See [NOTICE](NOTICE).
 
 New York and Jersey City, 1999. An open-world freestyle game: walk, ride BMX,
 skate, drive and ride motorcycles through Midtown, downtown and the Jersey docks.
-Linux, C++17, OpenGL 3.3, X11. Everything visible and audible is generated in
-code. PulseAudio is optional at runtime.
+C++17 and OpenGL 3.3, native on Windows (Win32/WGL) and Linux (X11/GLX).
+Everything visible and audible is generated in code.
 
-## Build
+## Download
+
+Prebuilt binaries are on the [Releases](https://github.com/PorygonTheBot/Curbside/releases)
+page:
+
+- `Curbside-<version>-windows-x64.zip`: `Curbside.exe` (the game) and
+  `CurbsideCLI.exe` (console build for `--test` / `--smoke`). Needs a GPU with
+  OpenGL 3.3; no runtime installs.
+- `Curbside-<version>-linux-x86_64.tar.gz`: built on Ubuntu 24.04 (glibc 2.39);
+  needs `libx11-6` and an OpenGL 3.3 driver (`libgl1`).
+
+Windows SmartScreen may warn because the executables are unsigned: choose
+"More info", then "Run anyway".
+
+## Build on Windows
+
+Requirements: Visual Studio 2022 or its Build Tools, with the "Desktop
+development with C++" workload (includes MSVC and CMake).
+
+```bat
+build             :: release build -> Curbside.exe and CurbsideCLI.exe
+build test        :: 155 headless simulation checks
+build smoke       :: GPU integration check
+build run         :: build, then start the game
+build debug       :: unoptimised build -> build\windows-debug\
+build clean
+```
+
+`build.bat` finds Visual Studio with `vswhere`, so it works from a plain
+command prompt. In VS Code, `Ctrl+Shift+B` runs it. `Curbside.exe` has no
+console window; `CurbsideCLI.exe` is the same program with a console, for
+`--test` and `--smoke`. Both link the C++ runtime statically, so either runs on
+a machine without the VC++ redistributable. Audio uses `waveOut` (winmm).
+
+## Build on Linux
 
 Requirements (Ubuntu / WSL): `g++` (C++17), `make`, `libx11-dev`, `libgl-dev`.
+PulseAudio is optional at runtime.
 
 ```sh
 make -j          # release build -> ./Curbside
@@ -24,9 +59,9 @@ make debug       # -O0 -g build  -> build/debug/Curbside
 make clean
 ```
 
-From Windows, the VS Code build task (`Ctrl+Shift+B`) runs `make` inside WSL.
+The VS Code "Build (WSL)" task runs `make` inside WSL.
 
-## Run and test
+## Run and test (Linux)
 
 ```sh
 ./Curbside            # play
@@ -78,8 +113,10 @@ Free roam only. Replays, damage and points last for the current session.
 src/
   main.cpp              entry point: game loop, --test and --smoke dispatch
   core/math             vectors, bases, matrices, camera, shared RNG
-  platform/             X11 window + GLX context, input, GL/X11 include wrappers
-  audio/                procedural audio over PulseAudio (dlopen'd at runtime)
+  platform/             window + GL context (window_win32 / window_x11), key
+                        mapping, GL loader (glad, Windows only), include wrappers
+  audio/                procedural audio: waveOut on Windows, PulseAudio
+                        (dlopen'd at runtime) on Linux
   render/               mesh building, text, palette, shaders, renderer, street view
   world/                NYC survey decoding (metro), terrain, props, city,
                         Midtown props, landmarks, streamed skyline, makeWorld()
@@ -105,8 +142,13 @@ Conventions:
 - Shared constants are C++17 `inline` variables; globals are `extern` in headers.
 - `core/math.h` brings `std::abs/min/max/string/vector` into scope because the
   game code is written against those unqualified names.
-- Only `platform/x11.h` includes Xlib/GLX headers (Xlib defines macros such as
-  `None`, `Bool` and `True` that leak into every includer).
+- Only `platform/x11.h` includes Xlib/GLX headers and only `platform/win32.h`
+  includes `<windows.h>` (both define macros that leak into every includer).
+- Windows release builds use `/fp:precise`: the simulation is frame-exact and
+  the checks expect the same IEEE results on both platforms.
+- Avoid GLSL names that collide with built-ins (`noise1`..`noise4` included);
+  Mesa tolerates the overload, Intel and NVIDIA drivers reject it.
+- `third_party/glad` is generated (see its README); don't edit by hand.
 
 ## Data credits
 

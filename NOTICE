@@ -7,6 +7,9 @@ GitHub gist:
 
 All credit for the original game design, code and embedded data belongs to its
 authors. This repository reorganizes that source into modules and adds a build
-system and tests. No license was stated on the original gists; no license is
+system, tests and a native Windows port. No license was stated on the original gists; no license is
 granted here on the original's behalf. Street geometry is from City of New York
 Open Data (see src/data/nyc_data.h).
+
+The Windows build vendors glad 2.0.8 (third_party/glad; MIT, with Khronos
+headers under Apache-2.0).

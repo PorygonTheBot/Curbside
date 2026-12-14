@@ -1,7 +1,14 @@
 #include "audio/audio.h"
 
+#ifdef _WIN32
+#include "platform/win32.h"
+
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+#else
 #include <dlfcn.h>
 #include <unistd.h>
+#endif
 
 int motorGear(float speed) {
     constexpr float shift[] = {10.3f, 16.1f, 22.8f, 30.6f, 39.2f};
@@ -13,6 +20,56 @@ int motorGear(float speed) {
 
 Audio audio;
 
+#ifdef _WIN32
+void Audio::run() {
+    // waveOut (winmm) is always present and adds no dependencies. Five small
+    // blocks keep about 44 ms queued, close to the PulseAudio target.
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!ready) return;
+    WAVEFORMATEX format = {};
+    format.wFormatTag = WAVE_FORMAT_PCM;
+    format.nChannels = 2;
+    format.nSamplesPerSec = 44100;
+    format.wBitsPerSample = 16;
+    format.nBlockAlign = 4;
+    format.nAvgBytesPerSec = 44100 * 4;
+    HWAVEOUT sink = nullptr;
+    if (waveOutOpen(&sink, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(ready), 0, CALLBACK_EVENT) !=
+        MMSYSERR_NOERROR) {
+        CloseHandle(ready);
+        return;
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    constexpr int blocks = 5, frames = 384;
+    int16_t pcm[blocks][frames * 2];
+    WAVEHDR header[blocks] = {};
+    for (int i = 0; i < blocks; i++) {
+        header[i].lpData = reinterpret_cast<LPSTR>(pcm[i]);
+        header[i].dwBufferLength = sizeof pcm[i];
+        waveOutPrepareHeader(sink, &header[i], sizeof header[i]);
+        header[i].dwFlags |= WHDR_DONE;  // free for the first fill
+    }
+    bool failed = false;
+    while (active && !failed) {
+        bool wrote = false;
+        for (auto& h : header) {
+            if (!(h.dwFlags & WHDR_DONE)) continue;
+            synthesize(reinterpret_cast<int16_t*>(h.lpData), frames);
+            h.dwFlags &= ~WHDR_DONE;
+            if (waveOutWrite(sink, &h, sizeof h) != MMSYSERR_NOERROR) {
+                failed = true;
+                break;
+            }
+            wrote = true;
+        }
+        if (!wrote) WaitForSingleObject(ready, 20);
+    }
+    waveOutReset(sink);
+    for (auto& h : header) waveOutUnprepareHeader(sink, &h, sizeof h);
+    waveOutClose(sink);
+    CloseHandle(ready);
+}
+#else
 void Audio::run() {
     // The simple client ABI is looked up only if the desktop supplies it.
     void* lib = dlopen("libpulse-simple.so.0", RTLD_LAZY | RTLD_LOCAL);
@@ -50,6 +107,7 @@ void Audio::run() {
     close(sink);
     dlclose(lib);
 }
+#endif
 
 void Audio::synthesize(int16_t* pcm, int frames) {
     unsigned e = events.exchange(0);

@@ -10,7 +10,6 @@
 #include "game/street.h"
 #include "game/traffic.h"
 #include "platform/input.h"
-#include "platform/x11.h"
 #include "vehicles/softbody.h"
 #include "world/landmarks.h"
 #include "world/layout.h"
@@ -922,7 +921,7 @@ int checks() {
         advance(g, k, 1);
     };
     plaza();
-    verify(g.walking() && g.pose.arcade.active && g.pose.arcade.locked && lookup(XK_5) == ARCADE_KEY,
+    verify(g.walking() && g.pose.arcade.active && g.pose.arcade.locked && lookup(NATIVE_KEY_5) == ARCADE_KEY,
            "Arcade mode from BMX picks up a nearby pedestrian");
     k.tap[PUNCH] = true;
     advance(g, k, 1);
@@ -935,7 +934,7 @@ int checks() {
            "Impact effects are bounded and replay history is immutable");
     k.tap[BLOOD_KEY] = true;
     advance(g, k, 1);
-    verify(!g.blood && !g.pose.marks && lookup(XK_F8) == BLOOD_KEY, "F8 clears blood effects");
+    verify(!g.blood && !g.pose.marks && lookup(NATIVE_KEY_F8) == BLOOD_KEY, "F8 clears blood effects");
     plaza();
     k.tap[CLICK] = true;
     advance(g, k, 1);

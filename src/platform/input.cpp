@@ -1,5 +1,103 @@
 #include "platform/input.h"
 
+#ifdef _WIN32
+#include "platform/win32.h"
+
+// Windows virtual-key codes. Letters and digits use their ASCII capitals;
+// VK_SHIFT covers both shift keys and VK_RETURN includes keypad Enter.
+int lookup(KeySym k) {
+    switch (k) {
+    case '5':
+        return ARCADE_KEY;
+    case VK_F8:
+        return BLOOD_KEY;
+    case 'Y':
+        return SKYLINE_KEY;
+    case 'I':
+        return SPOTS;
+    case 'U':
+        return LOOK_UP;
+    case '1':
+        return FOOT_KEY;
+    case '2':
+        return BMX_KEY;
+    case '4':
+        return MOTO_KEY;
+    case '3':
+        return BOARD_KEY;
+    case VK_TAB:
+        return SWAP;
+    case 'G':
+        return GRAB;
+    case 'J':
+        return PUNCH;
+    case 'K':
+        return KICK;
+    case 'T':
+        return BAIL;
+    case 'L':
+        return GUARD;
+    case 'O':
+        return ORBIT;
+    case 'V':
+        return REAR;
+    case 'W':
+        return W;
+    case 'A':
+        return A;
+    case 'S':
+        return S;
+    case 'D':
+        return D;
+    case VK_UP:
+        return UP;
+    case VK_DOWN:
+        return DOWN;
+    case VK_LEFT:
+        return LEFT;
+    case VK_RIGHT:
+        return RIGHT;
+    case VK_SPACE:
+        return SPACE;
+    case 'Q':
+        return Q;
+    case 'E':
+        return E;
+    case 'F':
+        return F;
+    case 'B':
+        return B;
+    case 'X':
+        return BAR;
+    case 'Z':
+        return REPLAY;
+    case VK_SHIFT:
+        return BOOST;
+    case 'R':
+        return RESET;
+    case 'C':
+        return CAM;
+    case VK_RETURN:
+        return ENTER;
+    case VK_ESCAPE:
+        return ESCAPE;
+    case 'P':
+        return PAUSE;
+    case 'M':
+        return MUTE;
+    case 'N':
+        return MUSIC;
+    case VK_F11:
+        return FULL;
+    case 'H':
+        return HELP;
+    default:
+        return -1;
+    }
+}
+
+#else
+
 int lookup(KeySym k) {
     switch (k) {
     case XK_5:
@@ -92,3 +190,5 @@ int lookup(KeySym k) {
         return -1;
     }
 }
+
+#endif

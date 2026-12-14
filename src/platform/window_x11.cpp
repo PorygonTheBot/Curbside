@@ -1,3 +1,6 @@
+// Linux: X11 window and GLX context.
+#ifndef _WIN32
+
 #include "platform/window.h"
 
 #include <chrono>
@@ -155,3 +158,5 @@ WindowGL::~WindowGL() {
         XCloseDisplay(dpy);
     }
 }
+
+#endif

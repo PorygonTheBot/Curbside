@@ -17,7 +17,7 @@ struct FrameClock {
 };
 
 // A stalled driver or event call can stop the main thread before it can
-// process Quit. This thread uses no X11, GL, game or audio locks.
+// process Quit. This thread uses no window-system, GL, game or audio locks.
 struct FrameGuard {
     enum Stage { Startup, InputPoll, Simulation, Draw, Present, GpuWait, Minimized, Shutdown };
     std::atomic<Stage> stage{Startup};
@@ -25,7 +25,6 @@ struct FrameGuard {
     std::atomic<bool> done{false};
     std::thread worker;
     static constexpr long memoryLimitKB = 3L * 1024 * 1024;
-    static int openLog();
     void watch();
     void start() { worker = std::thread([this] { watch(); }); }
     ~FrameGuard() {

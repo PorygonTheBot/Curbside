@@ -3,10 +3,18 @@
 // Keyboard and mouse state.
 
 #include "core/math.h"
-#include "platform/x11.h"
 
-// X11/GLX is the only required platform layer. Repeated key events are
-// separated from the rising edge so a tap is reliable even at a low frame rate.
+// Native key codes: an X11 KeySym on Linux, a virtual-key code on Windows.
+// Repeated key events are separated from the rising edge so a tap is reliable
+// even at a low frame rate.
+#ifdef _WIN32
+using KeySym = unsigned long;
+inline constexpr KeySym NATIVE_KEY_5 = '5', NATIVE_KEY_F8 = 0x77;  // VK_F8
+#else
+#include "platform/x11.h"
+inline constexpr KeySym NATIVE_KEY_5 = XK_5, NATIVE_KEY_F8 = XK_F8;
+#endif
+
 enum Key {
     W,
     S,
@@ -67,4 +75,5 @@ struct Input {
     }
 };
 
+// Map a native key code to a game key, or -1.
 int lookup(KeySym k);
