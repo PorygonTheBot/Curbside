@@ -479,6 +479,7 @@ void Skyline::make() {
         int mat = s.type == 1 ? ROAD : park ? LEAVES : SLAB;
         V col = s.type == 1 ? color(0x545562) : park ? color(0x789050) : color(0xafa8a2);
         if (s.type == 5) {
+            if (!overheadStructure(s)) continue;
             float bottom = s.baseY;
             if (s.bin == 1035381) s.h = 25.94f;
             s.edges([&](V a, V b) {

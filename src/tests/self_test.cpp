@@ -836,6 +836,14 @@ int checks() {
         verify(overhead >= 29 && landmarks >= 11 && skyline.count > 9800 && ny.trees.size() > 6000 &&
                    ny.stairs.size() > 220,
                "Footprints, landmarks, overpasses, trees and subway sites decoded");
+        int plates = 0, gctPlate = 0;
+        for (auto& site : ny.shapes) {
+            if (site.type != 5 || overheadStructure(site)) continue;
+            plates++;
+            if (site.bin == 1085730) gctPlate++;
+        }
+        verify(plates >= 3 && gctPlate == 1,
+               "Unsupported low survey plates are dropped (the block in front of Grand Central)");
         bool link = true;
         for (float z = -111; z >= -205; z -= .1f)
             for (float dir : {0.f, PI})

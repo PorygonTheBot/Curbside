@@ -39,4 +39,11 @@ struct Skyline {
     void make();
 };
 
+// Survey overhead footprints include entrance canopies and sidewalk sheds.
+// Rendered from a bare footprint they hang in the air, so the flat, low ones
+// are skipped; decks, viaducts and planted roofs still draw.
+inline bool overheadStructure(const Parcel& s) {
+    return s.type == 5 && !(s.h - s.baseY < 1.5f && s.baseY < 5.5f);
+}
+
 extern Skyline skyline;
