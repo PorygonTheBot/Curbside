@@ -1,14 +1,15 @@
 #pragma once
 
-// Game window and OpenGL 3.3 context: X11 + GLX on Linux, Win32 + WGL on
-// Windows. Native handles stay opaque on Windows so <windows.h> does not leak.
+// Game window and OpenGL 3.3 context: X11 + GLX on Linux, Cocoa + NSOpenGL on
+// macOS, Win32 + WGL on Windows. Native handles stay opaque so the platform
+// headers (<windows.h>, Xlib, Cocoa) do not leak into every includer.
 
 #include <chrono>
 #include <functional>
 
 #include "core/math.h"
 #include "platform/input.h"
-#ifndef _WIN32
+#if defined(__linux__) && !defined(__APPLE__)
 #include "platform/x11.h"
 #endif
 
@@ -17,6 +18,12 @@ struct WindowGL {
     void* hwnd = nullptr;  // HWND
     void* hdc = nullptr;   // HDC
     void* ctx = nullptr;   // HGLRC
+    bool lostSincePump = false;
+    void swap();
+#elif defined(__APPLE__)
+    void* nsWindow = nullptr;  // NSWindow*
+    void* glView = nullptr;    // NSOpenGLView*
+    void* glCtx = nullptr;     // NSOpenGLContext*
     bool lostSincePump = false;
     void swap();
 #else

@@ -1,0 +1,50 @@
+name: macOS release
+
+# Build the universal macOS bundle and attach it to the matching release.
+# Triggered manually, or automatically when a v* release is published.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the macOS asset to (e.g. v1.1.0)"
+        required: true
+        default: "v1.1.0"
+  release:
+    types: [published]
+
+jobs:
+  macos:
+    runs-on: macos-14
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Configure (universal arm64 + x86_64, min macOS 11)
+        run: >
+          cmake -S . -B build/macos -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build/macos -j
+
+      - name: Headless simulation checks
+        run: ./CurbsideCLI --test
+
+      - name: Ad-hoc sign and zip
+        run: |
+          VERSION="${{ inputs.tag || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          codesign --force --deep --sign - --options runtime build/macos/Curbside.app
+          codesign --verify --deep --strict build/macos/Curbside.app
+          ditto -c -k --keepParent build/macos/Curbside.app "Curbside-${VERSION}-macos-universal.zip"
+          shasum -a 256 "Curbside-${VERSION}-macos-universal.zip"
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: Curbside-*-macos-universal.zip

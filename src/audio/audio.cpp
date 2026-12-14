@@ -5,6 +5,11 @@
 
 #include <mmsystem.h>
 #pragma comment(lib, "winmm.lib")
+#elif defined(__APPLE__)
+#include <chrono>
+#include <thread>
+
+#include <AudioToolbox/AudioToolbox.h>
 #else
 #include <dlfcn.h>
 #include <unistd.h>
@@ -19,6 +24,10 @@ int motorGear(float speed) {
 }
 
 Audio audio;
+
+#if defined(__APPLE__)
+namespace { Audio* audioCallbackTarget = nullptr; }
+#endif
 
 #ifdef _WIN32
 void Audio::run() {
@@ -68,6 +77,60 @@ void Audio::run() {
     for (auto& h : header) waveOutUnprepareHeader(sink, &h, sizeof h);
     waveOutClose(sink);
     CloseHandle(ready);
+}
+#elif defined(__APPLE__)
+void Audio::run() {
+    // CoreAudio default output unit: always present, no dependencies.
+    AudioComponentDescription desc = {};
+    desc.componentType = kAudioUnitType_Output;
+    desc.componentSubType = kAudioUnitSubType_DefaultOutput;
+    desc.componentManufacturer = kAudioUnitManufacturer_Apple;
+    AudioComponent component = AudioComponentFindNext(nullptr, &desc);
+    if (!component) return;
+    AudioUnit unit = nullptr;
+    if (AudioComponentInstanceNew(component, &unit) != noErr || !unit) return;
+
+    AudioStreamBasicDescription format = {};
+    format.mSampleRate = 44100;
+    format.mFormatID = kAudioFormatLinearPCM;
+    format.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+    format.mChannelsPerFrame = 2;
+    format.mFramesPerPacket = 1;
+    format.mBitsPerChannel = 16;
+    format.mBytesPerFrame = 4;
+    format.mBytesPerPacket = 4;
+
+    AURenderCallback callback = [](void*, AudioUnitRenderActionFlags*, const AudioTimeStamp*,
+                                   UInt32, UInt32 frames, AudioBufferList* buffers) -> OSStatus {
+        // The callback receives no Audio*, so stash it via a file-scope pointer
+        // set below. Frames arrive in small blocks; synthesize exactly that many.
+        AudioBuffer& buffer = buffers->mBuffers[0];
+        UInt32 count = frames;
+        if (buffer.mDataByteSize < count * 4) count = buffer.mDataByteSize / 4;
+        if (audioCallbackTarget) audioCallbackTarget->synthesize(reinterpret_cast<int16_t*>(buffer.mData), int(count));
+        return noErr;
+    };
+    AURenderCallbackStruct io = {callback, nullptr};
+    if (AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format,
+                             sizeof format) != noErr ||
+        AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &io,
+                             sizeof io) != noErr ||
+        AudioUnitInitialize(unit) != noErr) {
+        AudioComponentInstanceDispose(unit);
+        return;
+    }
+    audioCallbackTarget = this;
+    if (AudioOutputUnitStart(unit) != noErr) {
+        audioCallbackTarget = nullptr;
+        AudioUnitUninitialize(unit);
+        AudioComponentInstanceDispose(unit);
+        return;
+    }
+    while (active) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    audioCallbackTarget = nullptr;
+    AudioOutputUnitStop(unit);
+    AudioUnitUninitialize(unit);
+    AudioComponentInstanceDispose(unit);
 }
 #else
 void Audio::run() {

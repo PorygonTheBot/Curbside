@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
         makeWorld();
         return checks();
     }
-#ifndef _WIN32
+#if defined(__linux__) && !defined(__APPLE__)
     // Limit the software fallback's thread pool on systems without GPU acceleration.
     setenv("LP_NUM_THREADS", "2", 0);
 #endif

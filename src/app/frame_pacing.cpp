@@ -71,6 +71,45 @@ long peakMemoryKB() {
     if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters)) return 0;
     return long(counters.PeakWorkingSetSize / 1024);
 }
+#elif defined(__APPLE__)
+struct IncidentLog {
+    int fd = -1;
+    IncidentLog() {
+        const char* home = std::getenv("HOME");
+        if (!home) return;
+        string path = string(home) + "/Library/Logs/Curbside";
+        // The Logs directory exists on every account; create the app subdir.
+        mkdir(path.c_str(), 0700);
+        path += "/curbside.log";
+        int f = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (f < 0) return;
+        struct stat info{};
+        if (fstat(f, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1) {
+            ::close(f);
+            return;
+        }
+        if (info.st_size > 65536 && ftruncate(f, 0) != 0) {
+            ::close(f);
+            return;
+        }
+        fd = f;
+    }
+    bool open() const { return fd >= 0; }
+    void write(const char* line, int n) {
+        auto written = ::write(fd, line, n);
+        (void)written;
+    }
+    ~IncidentLog() {
+        if (fd >= 0) ::close(fd);
+    }
+};
+
+// Peak resident memory in KiB.
+long peakMemoryKB() {
+    struct rusage usage{};
+    getrusage(RUSAGE_SELF, &usage);
+    return usage.ru_maxrss;  // already KiB on macOS
+}
 #else
 struct IncidentLog {
     int fd = -1;

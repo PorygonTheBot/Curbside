@@ -96,6 +96,101 @@ int lookup(KeySym k) {
     }
 }
 
+#elif defined(__APPLE__)
+// macOS hardware key codes (CGKeyCode), by physical position on a US layout.
+int lookup(KeySym k) {
+    switch (k) {
+    case 23:  // 5
+        return ARCADE_KEY;
+    case 71:  // F8
+        return BLOOD_KEY;
+    case 16:  // Y
+        return SKYLINE_KEY;
+    case 34:  // I
+        return SPOTS;
+    case 32:  // U
+        return LOOK_UP;
+    case 18:  // 1
+        return FOOT_KEY;
+    case 19:  // 2
+        return BMX_KEY;
+    case 21:  // 4
+        return MOTO_KEY;
+    case 20:  // 3
+        return BOARD_KEY;
+    case 48:  // Tab
+        return SWAP;
+    case 43:  // G
+        return GRAB;
+    case 38:  // J
+        return PUNCH;
+    case 40:  // K
+        return KICK;
+    case 17:  // T
+        return BAIL;
+    case 37:  // L
+        return GUARD;
+    case 31:  // O
+        return ORBIT;
+    case 9:  // V
+        return REAR;
+    case 13:  // W
+        return W;
+    case 0:  // A
+        return A;
+    case 1:  // S
+        return S;
+    case 2:  // D
+        return D;
+    case 126:  // Up
+        return UP;
+    case 125:  // Down
+        return DOWN;
+    case 123:  // Left
+        return LEFT;
+    case 124:  // Right
+        return RIGHT;
+    case 49:  // Space
+        return SPACE;
+    case 12:  // Q
+        return Q;
+    case 14:  // E
+        return E;
+    case 3:  // F
+        return F;
+    case 11:  // B
+        return B;
+    case 7:  // X
+        return BAR;
+    case 6:  // Z
+        return REPLAY;
+    case 56:  // Left Shift
+    case 60:  // Right Shift
+        return BOOST;
+    case 15:  // R
+        return RESET;
+    case 8:  // C
+        return CAM;
+    case 36:  // Return
+    case 76:  // Keypad Enter
+        return ENTER;
+    case 53:  // Escape
+        return ESCAPE;
+    case 35:  // P
+        return PAUSE;
+    case 46:  // M
+        return MUTE;
+    case 45:  // N
+        return MUSIC;
+    case 111:  // F11
+        return FULL;
+    case 4:  // H
+        return HELP;
+    default:
+        return -1;
+    }
+}
+
 #else
 
 int lookup(KeySym k) {
