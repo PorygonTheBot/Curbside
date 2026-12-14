@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
     WindowGL app;
     app.heartbeat = [&guard] { ++guard.frames; };
     app.init(checkGL || launch);
+#if defined(__APPLE__)
+    // No OpenGL on this machine (a CI runner): init already explained, and the
+    // renderer cannot be initialised without a context.
+    if (launch && !app.glCtx) return 0;
+#endif
     renderer.offscreen = checkGL;
     makeWorld();
     renderer.init();
