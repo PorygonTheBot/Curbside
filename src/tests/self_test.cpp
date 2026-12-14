@@ -3,6 +3,7 @@
 #include "app/frame_pacing.h"
 #include "audio/audio.h"
 #include "game/daynight.h"
+#include "ui/ui.h"
 #include "art/skeleton.h"
 #include "core/math.h"
 #include "game/game.h"
@@ -1338,6 +1339,31 @@ int checks() {
         k.tap[TIME_KEY] = true;
         advance(g, k, 1);
         verify(g.dayNight.clockHours > before, "F7 skips the clock forward an hour");
+    }
+
+    // Map (issue #2): projection sanity + directory navigation/travel.
+    {
+        UI mui;
+        V centre = {0, 0, 0};
+        V east = mui.mapPoint({100, 0, 0}, centre, 500, 400, 1000.f);
+        V north = mui.mapPoint({0, 0, -100}, centre, 500, 400, 1000.f);
+        V south = mui.mapPoint({0, 0, 100}, centre, 500, 400, 1000.f);
+        verify(east.x > 500.f && north.y < 400.f && south.y > 400.f,
+               "Map projection is north-up (east right, north up)");
+        V rot = mui.mapPoint({100, 0, 0}, centre, 500, 400, 1000.f, PI / 2, true);
+        verify(abs(rot.x - 500.f) < 1.f, "Heading-up rotation maps forward to up");
+        // Directory: open, choose a stop, travel there.
+        g.reset(true);
+        k.clear();
+        k.tap[SPOTS] = true;
+        advance(g, k, 1);
+        bool opened = g.mode == DIRECTORY;
+        int target = (g.spot + 3) % stopCount;
+        g.spot = target;
+        k.tap[ENTER] = true;
+        advance(g, k, 1);
+        float d = len((g.pose.p - stops[target].pos).flat());
+        verify(opened && d < 30.f, "Directory map: pick a stop and travel to it");
     }
 
     printf("%d / %d checks passed\n", tests - failed, tests);
