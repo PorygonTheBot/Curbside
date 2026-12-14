@@ -66,7 +66,7 @@ void animateStreet(const Pose& pose, Camera cam, float aspect, float shift, V su
             pedestrian(e, len(e.p - pose.p) < 17.f);
         else
             car(e.p, forward(e.yaw), e.kind, e.chassis, time, e.action > 1, e.action < 0, len(e.p - pose.p),
-                e.door, e.swat);
+                e.door, e.swat, e.paint);
     }
     if (visible(fountain, 4.f)) {
         for (int i = 0; i < 13; i++) {

@@ -1307,6 +1307,19 @@ int checks() {
         g.street.people.pop_back();
     }
 
+    // Vehicle variety (#27): new bodies and role-based paint palettes.
+    {
+        verify(string(models[TRUCK]) == "HAULER" && string(models[PICKUP]) == "RANCHER" &&
+                   string(models[CONVERTIBLE]) == "SUNSET" && !motorbike(TRUCK) && !policeVehicle(TRUCK),
+               "Truck, pickup and convertible bodies exist");
+        verify(paintChoices(COUPE) == 4 && paintChoices(CONVERTIBLE) == 4 && paintChoices(PICKUP) == 4 &&
+                   paintChoices(VAN) == 3 && paintChoices(PATROL) == 1 && paintChoices(TAXI) == 1 &&
+                   paintChoices(AMBULANCE) == 1,
+               "Paint palettes vary by role, single-colour for taxi/police/ambulance");
+        verify(paintAt(COUPE, 0) != paintAt(COUPE, 1) && paintAt(TAXI, 0) == paintAt(TAXI, 2),
+               "Fast cars get distinct racing colours; taxis stay one yellow");
+    }
+
     // Car surfing (#25): land on a roof, stand there, and ride with the car.
     {
         g.reset(true);

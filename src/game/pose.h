@@ -53,7 +53,7 @@ struct Pose {
     std::shared_ptr<const vector<SkidMark>> skids;
     std::shared_ptr<const vector<Shot>> shots;
     Travel travel = BMX;
-    int vehicleType = 0;
+    int vehicleType = 0, paint = 0;
     Chassis chassis;
     CombatPose combat;
     Skeleton skeleton;

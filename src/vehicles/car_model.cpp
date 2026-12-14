@@ -8,12 +8,14 @@
 
 namespace {
 
-void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bool swat = false) {
+void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bool swat = false,
+               int paintVariant = 0) {
     const auto& s = silhouetteOf(kind);
-    bool sport = kind == COUPE, medic = kind == AMBULANCE, van = kind == VAN || medic, cop = kind == PATROL,
-         cab = kind == TAXI, longroof = van || kind == WAGON;
+    bool sport = kind == COUPE || kind == CONVERTIBLE, medic = kind == AMBULANCE,
+         van = kind == VAN || kind == TRUCK || medic, cop = kind == PATROL, cab = kind == TAXI,
+         longroof = van || kind == WAGON;
     V ems = color(0xc8202a);
-    V paint = swat ? color(0x14171c) : color(s.paint), chrome = color(0xc4c8c9),
+    V paint = swat ? color(0x14171c) : color(paintAt(kind, paintVariant)), chrome = color(0xc4c8c9),
       trim = kind == TOWNCAR ? chrome : ink;
     V glass = color(0x1d324c), amber = color(0xff8826), tint = color(0x8c0c1b);
     float belt = s.belt, roof = s.roof, rear = s.rearPost, front = s.frontPost;
@@ -147,6 +149,30 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bo
                 label("NYC TAXI", {.12f, .097f, .019f}, 1.22f, .142f, black);
             }
         }
+    }
+    if (kind == PICKUP) {
+        // Open bed behind the cabin: low walls, dark floor and a tailgate.
+        for (int side : {-1, 1})
+            box({-1.62f, .96f, .80f * side}, {1.24f, .56f, .1f}, paint, ENAMEL);
+        box({-2.22f, .96f, 0}, {.1f, .56f, 1.7f}, paint, ENAMEL);
+        box({-1.66f, 1.02f, 0}, {1.34f, .06f, 1.5f}, color(0x2b2b30), STEEL);
+        for (int side : {-1, 1}) box({-1.62f, 1.20f, .79f * side}, {1.24f, .05f, .06f}, paint * .82f, STEEL);
+    }
+    if (kind == CONVERTIBLE) {
+        // Top down: a dark tub with two seats sits above the low rear deck.
+        box({-.22f, .93f, 0}, {1.16f, .09f, 1.28f}, color(0x26262c), CLOTH);
+        for (int side : {-1, 1}) {
+            box({.06f, 1.07f, .36f * side}, {.46f, .28f, .5f}, color(0x5a2424), CLOTH);
+            box({.24f, 1.24f, .36f * side}, {.1f, .34f, .46f}, color(0x3d1a1a), CLOTH);
+        }
+        box({-.52f, 1.0f, 0}, {.16f, .26f, 1.08f}, color(0x222228), STEEL);
+    }
+    if (kind == TRUCK) {
+        // Tall cargo body over the rear axle, with a livery stripe.
+        box({-.48f, 1.52f, 0}, {3.2f, 1.9f, 1.86f}, paint, ENAMEL);
+        box({-.48f, 1.52f, 0}, {3.24f, .18f, 1.9f}, paint * .78f, STEEL);
+        for (int side : {-1, 1}) box({-.48f, 1.15f, .94f * side}, {2.9f, .3f, .03f}, white, ENAMEL);
+        box({-2.06f, 1.5f, 0}, {.08f, 1.7f, 1.6f}, color(0x2b2b30), STEEL);
     }
     // Segmentation keeps stripes and pressed hood ridges on the deformed panels.
     for (int end : {-1, 1}) {
@@ -365,7 +391,7 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bo
 }
 
 void makeTire(int kind, bool close) {
-    bool sport = kind == COUPE;
+    bool sport = kind == COUPE || kind == CONVERTIBLE;
     float width = sport ? .137f : .121f, rim = sport ? .239f : .209f;
     int sides = close ? 28 : 12;
     V tread = color(0x151822), sidewall = color(0x262935), chrome = color(0xc0c9d1);
@@ -496,8 +522,8 @@ void queueBent(const VehiclePart& source, const std::shared_ptr<const Offsets>& 
 }
 
 void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase, bool braking,
-         float distance, float door, bool swat) {
-    static VehiclePart shells[shellKinds][2][2][3], wheels[shellKinds][2], swatShells[2][2][3];
+         float distance, float door, bool swat, int paint) {
+    static VehiclePart shells[shellKinds][4][2][2][3], wheels[shellKinds][2], swatShells[2][2][3];
     Frame local(facing(p, dir));
     int lamp = chase ? (sinf(time * 23) > 0 ? 1 : -1) : 0;
     bool close = distance < 27, detail = distance < 43;
@@ -512,11 +538,14 @@ void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase, bool 
         Frame suspension(at(Y * rig.rise) * rz(rig.pitch) * rx(rig.roll));
         // The armoured SWAT van is the same van shell, stretched a little and
         // painted black with a light bar (#16).
+        int variants = paintChoices(kind);
+        int variant = paint < 0 ? 0 : paint >= variants ? variants - 1 : paint;
         auto& shell = swat ? swatShells[detail][braking][lamp + 1]
-                           : shells[shellIndex(kind)][detail][braking][lamp + 1];
-        Frame bulk(swat ? Basis{{}, X * 1.1f, Y * 1.1f, Z * 1.1f} : Basis{});
+                           : shells[shellIndex(kind)][variant][detail][braking][lamp + 1];
+        float bulkScale = swat ? 1.1f : kind == TRUCK ? 1.18f : 1.f;
+        Frame bulk(bulkScale != 1.f ? Basis{{}, X * bulkScale, Y * bulkScale, Z * bulkScale} : Basis{});
         instance(
-            shell, [&] { makeShell(kind, detail, braking, chase || swat, lamp, swat); }, &rig);
+            shell, [&] { makeShell(kind, detail, braking, chase || swat, lamp, swat, variant); }, &rig);
         if (kind == PATROL && abs(door) > .001f) {
             float side = sign(door);
             // Cover the fixed panel with the shadow of the cabin and swing a

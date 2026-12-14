@@ -9,6 +9,7 @@
 #include "audio/audio.h"
 #include "physics/ragdoll.h"
 #include "render/mesh.h"
+#include "vehicles/car_model.h"
 #include "world/layout.h"
 #include "world/terrain.h"
 
@@ -289,8 +290,12 @@ void Street::streamCity(V p) {
                     }
                     if (taken) continue;
                     Vehicle c;
-                    int draw = city.next() % 16;
-                    c.kind = (draw < 4) ? TAXI : 1 + draw % 5;
+                    int draw = city.next() % 32;
+                    c.kind = draw < 5 ? TAXI : draw < 25 ? 1 + draw % 5
+                              : draw < 28 ? PICKUP
+                              : draw < 30 ? CONVERTIBLE
+                                          : TRUCK;
+                    if (paintChoices(c.kind) > 1) c.paint = city.next() % paintChoices(c.kind);
                     if (k % 6 == 2) c.kind = (k % 12 == 2) ? SPORTBIKE : CRUISER;
                     if (group == 0) {
                         if (k % 29 == 1) c.kind = PATROL;
@@ -348,6 +353,8 @@ void Street::footpath(V a, V b, int count) {
 
 void Street::parked(V p, V dir, int kind) {
     Vehicle c;
+    int variants = paintChoices(kind);
+    c.paint = variants > 1 ? int(abs(p.x * 7.f + p.z * 13.f)) % variants : 0;
     c.p = p;
     c.p.y = floorLevel(p);
     c.yaw = heading(dir);
@@ -362,7 +369,9 @@ void Street::circuit(vector<V> corners, int count, bool police) {
         Vehicle car;
         car.track = id;
         car.kind = j == 0 && police ? PATROL : (j + id * 5) % 6;
+        car.paint = int((j * 7 + id * 3) % paintChoices(car.kind));
         if (j > 1 && (j + id) % 7 == 4) car.kind = (id % 2) ? CRUISER : SPORTBIKE;
+        if (j > 2 && (j + id) % 9 == 4) car.kind = (id % 2) ? PICKUP : TRUCK;
         if (j == 2 && police) car.kind = MOTORCOP;
         car.dist = routes.back().length * (j + .13f + fmodf(id * .367f, .71f)) / count;
         car.speed = car.cruise = 8.5f + ((j * 3 + id) % 9) * .72f;
@@ -590,6 +599,7 @@ void Street::snapshot(Pose& p) const {
                            c.occupied(),
                            c.fallen});
         p.scene.back().swat = c.swat;
+        p.scene.back().paint = c.paint;
     }
     for (auto& w : people)
         if (w.mode != SEATED && len(w.p - p.p) < 58) {

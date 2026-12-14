@@ -65,6 +65,8 @@ struct Vehicle {
     V p;
     float yaw = 0, speed = 0, wheel = 0, dist = 0, cruise = 0, brake = 0;
     int kind = TAXI, track = -1, merge = -1;
+    // Which palette entry this body wears (#27). Single-colour bodies ignore it.
+    int paint = 0;
     Rig rig;
     bool stolen = false, chasing = false, driven = true;
     // Persistent mechanical damage (0 pristine .. 100 wrecked) from hard
@@ -84,8 +86,11 @@ struct Vehicle {
     V waypoint;
     std::shared_ptr<LooseRide> spill;
     std::shared_ptr<const LoosePose> fallen;
-    float halfWidth() const { return motorbike(kind) ? (spill ? .585f : .344f) : .942f; }
-    float halfLength() const { return motorbike(kind) ? 1.034f : 2.24f; }
+    float halfWidth() const {
+        if (motorbike(kind)) return spill ? .585f : .344f;
+        return kind == TRUCK ? 1.16f : .942f;
+    }
+    float halfLength() const { return motorbike(kind) ? 1.034f : kind == TRUCK ? 2.9f : 2.24f; }
     V facingDir() const { return forward(yaw); }
     bool occupied() const { return driven && (track >= 0 || chasing || merge >= 0 || medic >= 0); }
     float damageFactor() const { return limit(1.f - vehicleDamage / 100.f, 0.f, 1.f); }

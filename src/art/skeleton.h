@@ -69,4 +69,5 @@ struct Extra {
     int helmet = -1;
     bool swat = false;
     bool thug = false;
+    int paint = 0;
 };

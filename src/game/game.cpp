@@ -824,6 +824,7 @@ void Game::enterNearest(bool motoOnly) {
     pose.p = c.p;
     pose.yaw = c.yaw;
     pose.vehicleType = c.kind;
+    pose.paint = c.paint;
     changeTravel(motoRide ? MOTO : DRIVER);
     pose.wheel = c.wheel;
     if (motoRide) {
@@ -931,7 +932,8 @@ void Game::carImpact(V point, V normal, float closing, int other) {
 void Game::drive(const Input& in) {
     auto& c = street.cars[street.controlled];
     float speed = dot(velocity, c.facingDir()), dt = step;
-    bool sport = c.kind == COUPE, truck = c.kind == VAN, slide = in.held[SPACE];
+    bool sport = c.kind == COUPE || c.kind == CONVERTIBLE, truck = c.kind == VAN || c.kind == TRUCK,
+         slide = in.held[SPACE];
     // Issue #12: the handbrake pins the car, so throttle at walking pace lights
     // up the rear tyres. Steering walks the tail around, turning it into a donut.
     bool burnoutSpinning = slide && in.up() && abs(speed) < 6.f;
@@ -941,7 +943,7 @@ void Game::drive(const Input& in) {
     // higher geared tops: ~100 mph coupe, ~85 sedan/patrol/wagon,
     // ~72 van; issue #22 lifted the tops again so sixth gear is reached.
     // Damage progressively cuts power and top speed.
-    float topBase = sport ? 53.f : truck ? 32.f : 44.f;
+    float topBase = sport ? 53.f : truck ? (c.kind == TRUCK ? 30.f : 32.f) : 44.f;
     float top = topBase * mix(.45f, 1.f, c.damageFactor());
     float gas = (sport ? 13.2f : truck ? 8.1f : 10.6f) * c.damageFactor();
     // Speed-sensitive steering rack, shared by the bicycle model and the front hubs.

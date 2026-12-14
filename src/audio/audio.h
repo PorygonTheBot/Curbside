@@ -35,8 +35,11 @@ inline const Timbre& engineTimbre(int kind) {
         {22, 170, .70f, .92f, .26f, .30f, .28f},  // CRUISER V-twin
         {24, 182, .70f, .94f, .24f, .28f, .26f},  // MOTORCOP V-twin
         {16, 46, .98f, .82f, .30f, .24f, .52f},   // AMBULANCE diesel
+        {19, 62, .97f, .74f, .36f, .26f, .44f},   // TRUCK diesel
+        {28, 92, .86f, .62f, .34f, .20f, .24f},   // PICKUP V6
+        {36, 145, .74f, .44f, .46f, .36f, .12f},  // CONVERTIBLE V8
     };
-    int k = kind < 0 ? 0 : kind > 10 ? 10 : kind;
+    int k = kind < 0 ? 0 : kind > 13 ? 13 : kind;
     return voice[k];
 }
 
@@ -47,7 +50,8 @@ inline int carGear(float speed, int kind) {
     // is actually reachable. Sixth engages near the top of the run.
     constexpr float fast[] = {9.f, 17.f, 25.f, 34.f, 43.f};
     constexpr float slow[] = {7.f, 13.f, 19.f, 27.f, 35.f};
-    const float* redline = (kind == 4 || kind == 6) ? fast : slow;  // COUPE / PATROL
+    // Fast bodies: COUPE, PATROL, CONVERTIBLE (see Body enum order).
+    const float* redline = (kind == 4 || kind == 6 || kind == 13) ? fast : slow;
     if (speed < -.1f) return 0;
     int gear = 1;
     for (int i = 0; i < 5; i++)
@@ -58,7 +62,7 @@ inline int carGear(float speed, int kind) {
 inline float carPitch(float speed, int kind) {
     constexpr float fast[] = {9.f, 17.f, 25.f, 34.f, 43.f, 52.f};
     constexpr float slow[] = {7.f, 13.f, 19.f, 27.f, 35.f, 44.f};
-    const float* redline = (kind == 4 || kind == 6) ? fast : slow;
+    const float* redline = (kind == 4 || kind == 6 || kind == 13) ? fast : slow;
     int gear = carGear(speed, kind);
     if (gear == 0) return .35f;
     return .12f + .88f * limit(abs(speed) / redline[gear - 1]);

@@ -759,7 +759,7 @@ void renderFrame(const Game& game, WindowGL& app, const Input& keys) {
     drawDroppedRide(p, game.bike);
     drawImpacts(p, game.blood);
     if (p.travel == DRIVER) {
-        car(p.p, forward(p.yaw), p.vehicleType, p.chassis, p.time, false, p.braking);
+        car(p.p, forward(p.yaw), p.vehicleType, p.chassis, p.time, false, p.braking, 0, 0, false, p.paint);
     } else
         drawBike(p, game.bike, menu);
     animateStreet(p, cam, float(app.width) / app.height, menu ? .36f : 0, renderer.sun);
