@@ -55,7 +55,10 @@ bool Street::underFire(V p) const {
 void Street::scheduleTow(int car) {
     if (car < 0 || car >= (int)cars.size() || car == controlled) return;
     const Vehicle& c = cars[car];
-    if (c.kind == AMBULANCE || c.medic >= 0 || c.chasing || c.stolen || c.occupied()) return;
+    if (c.kind == AMBULANCE || c.medic >= 0 || c.chasing || c.occupied()) return;
+    // A bike its rider left behind may still carry the stolen flag; the
+    // abandoned timer is what makes it towable (#24).
+    if (c.stolen && !c.abandoned) return;
     if (c.officer >= 0 && c.officer < (int)people.size()) {
         const auto& w = people[c.officer];
         if (w.patrol == car && w.mode != SEATED && w.mode != RELEASED && !w.injured) return;
@@ -74,7 +77,8 @@ void Street::runTows(V player) {
         bool stale = job.car < 0 || job.car >= (int)cars.size() || job.car == controlled;
         if (!stale) {
             Vehicle& c = cars[job.car];
-            stale = c.kind == AMBULANCE || c.medic >= 0 || c.chasing || c.stolen || c.occupied() ||
+            stale = c.kind == AMBULANCE || c.medic >= 0 || c.chasing || (c.stolen && !c.abandoned) ||
+                    c.occupied() ||
                     (c.officer >= 0 && c.officer < (int)people.size() && people[c.officer].patrol == job.car &&
                      people[c.officer].mode != SEATED && people[c.officer].mode != RELEASED &&
                      !people[c.officer].injured);

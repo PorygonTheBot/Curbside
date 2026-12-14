@@ -1009,6 +1009,19 @@ void Street::anticipateTurns() {
 
 void Street::traffic(const Pose& player) {
     hornDelay = max(0.f, hornDelay - step);
+    // Motorcycles left lying in the roadway jam the lane behind them because
+    // traffic treats an unoccupied bike as a stopped obstacle. Once the
+    // rider has walked off, queue the bike for the tow sweep (#24).
+    for (int k = 0; k < (int)cars.size(); k++) {
+        auto& c = cars[k];
+        if (k == controlled || !c.abandoned) continue;
+        if (c.driven) {
+            c.abandoned = 0;
+            continue;
+        }
+        c.abandoned += step;
+        if (c.abandoned > 4.f && len((c.p - player.p).flat()) > 16.f) scheduleTow(k);
+    }
     // Civilian drivers who bail out and walk away leave their car
     // driverless. driverOut recorded the exact driver -> car link, so tow
     // a car only once its own driver is well clear (or gone), never a

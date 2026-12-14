@@ -75,6 +75,9 @@ struct Vehicle {
     // Ambulance unit that owns this vehicle, or -1 for ordinary traffic.
     int medic = -1;
     float door = 0, doorSide = -1, redeploy = 0;
+    // Seconds an unridden motorcycle has sat in the street since its rider
+    // left or fell. The traffic sweep tows it once it is clear of the player.
+    float abandoned = 0;
     float planTime = 0, stuck = 0;
     V waypoint;
     std::shared_ptr<LooseRide> spill;

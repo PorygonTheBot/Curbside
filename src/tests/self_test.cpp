@@ -1209,6 +1209,33 @@ int checks() {
         }
     }
 
+    // Abandoned motorcycles (issue #24): a bike left in the street must be
+    // towed away instead of jamming the lane behind it forever.
+    {
+        g.reset(true);
+        Vehicle bike;
+        bike.kind = SPORTBIKE;
+        bike.driven = false;
+        bike.track = bike.merge = -1;
+        bike.speed = 0;
+        bike.stolen = false;
+        bike.abandoned = .01f;
+        bike.p = g.pose.p + V(24, 0, 0);
+        bike.p.y = floorLevel(bike.p);
+        g.street.cars.push_back(bike);
+        int id = (int)g.street.cars.size() - 1;
+        V saved = g.pose.p;
+        g.pose.p = saved + V(400, 0, 400);
+        advance(g, k, 900);
+        bool queued = false;
+        for (auto& j : g.street.towQueue) queued |= j.car == id;
+        bool gone = g.street.cars[id].p.x < -10000;
+        verify(queued || gone, "An abandoned motorcycle is queued for the tow sweep");
+        advance(g, k, 3200);
+        verify(g.street.cars[id].p.x < -10000, "An abandoned motorcycle is towed out of the street");
+        g.pose.p = saved;
+    }
+
     // Car performance (issue #1): reachable top speeds, gear bands, damage.
     {
         verify(carGear(0.f, COUPE) == 1 && carGear(10.f, COUPE) == 2 && carGear(38.f, COUPE) == 5 &&
