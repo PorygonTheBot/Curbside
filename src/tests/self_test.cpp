@@ -1341,6 +1341,35 @@ int checks() {
         verify(g.dayNight.clockHours > before, "F7 skips the clock forward an hour");
     }
 
+    // Burnouts and donuts (issue #12): handbrake plus throttle at walking pace
+    // spins the rear tyres, leaves rubber, and steering pivots the car.
+    {
+        Game b;
+        b.spot = stopCount - 2;
+        b.relocate(b.spot, true);
+        b.mode = RIDE;
+        Input n;
+        n.tap[GRAB] = true;
+        advance(b, n, 60);
+        bool seated = b.driving();
+        float rear = seated ? b.pose.chassis.spin[1] : 0.f;
+        n.clear();
+        n.held[SPACE] = true;
+        n.held[W] = true;
+        advance(b, n, 45);
+        bool lit = seated && b.pose.burnout;
+        bool spinning = abs(angleDiff(b.pose.chassis.spin[1], rear)) > .02f;
+        bool rubber = b.pose.skids && !b.pose.skids->empty();
+        bool pinned = abs(b.pose.speed) < 4.5f;
+        verify(lit && spinning && rubber && pinned,
+               "Burnout: handbrake and throttle spin the rear tyres and leave rubber");
+        float heading0 = b.pose.yaw;
+        n.held[D] = true;
+        advance(b, n, 90);
+        verify(seated && abs(angleDiff(b.pose.yaw, heading0)) > .6f && abs(b.pose.speed) < 5.f,
+               "Donut: steering swings the pinned car around");
+    }
+
     // Map (issue #2): projection sanity + directory navigation/travel.
     {
         UI mui;

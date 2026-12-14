@@ -26,6 +26,13 @@ struct SplashMark {
     float time;
 };
 
+// Rear-tyre rubber and the smoke it lifts (issue #12). Marks live in world
+// space and fade on their own, so replays carry the ones they recorded.
+struct SkidMark {
+    V p, dir;
+    float time, width;
+};
+
 struct Arcade {
     bool active = false, locked = false, hit = false, spark = false;
     int charges = 10;
@@ -37,13 +44,14 @@ struct Pose {
     V p;
     Arcade arcade;
     std::shared_ptr<const vector<SplashMark>> marks;
+    std::shared_ptr<const vector<SkidMark>> skids;
     Travel travel = BMX;
     int vehicleType = 0;
     Chassis chassis;
     CombatPose combat;
     Skeleton skeleton;
     std::shared_ptr<const LoosePose> loose;
-    bool braking = false;
+    bool braking = false, burnout = false;
     vector<Extra> scene;
     float yaw = 0, time = 0, pitch = 0, lean = 0, spin = 0, flip = 0, bar = 0, wheel = 0, pedal = 0, steer = 0,
           tuck = 0, speed = 0;

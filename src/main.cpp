@@ -102,7 +102,8 @@ int main(int argc, char** argv) {
         }
         audio.motor = display.travel == DRIVER ? .07f + abs(display.speed) / 35.f : 0;
         audio.rev = keys.up() ? 1.f : 0.f;
-        audio.skidding = display.travel == MOTO && display.braking     ? .46f * limit(abs(display.speed) / 15)
+        audio.skidding = display.burnout                              ? .82f
+                         : display.travel == MOTO && display.braking     ? .46f * limit(abs(display.speed) / 15)
                          : display.travel == DRIVER && display.braking ? limit(abs(display.speed) / 14.f)
                                                                        : 0.f;
         audio.volume = app.focused && interacted ? (game.mode == PAUSED     ? .23f

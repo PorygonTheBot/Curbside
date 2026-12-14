@@ -116,7 +116,7 @@ void Rig::hit(V local, V inward, float closing) {
     }
 }
 
-void Rig::tick(V p, float yaw, float speed, int model, float rack, bool player, bool handbrake) {
+void Rig::tick(V p, float yaw, float speed, int model, float rack, bool player, bool handbrake, float wheelspin) {
     V f = forward(yaw), r = rightOf(f);
     if (soft && soft->awake > 0) {
         soft->integrate();
@@ -149,7 +149,10 @@ void Rig::tick(V p, float yaw, float speed, int model, float rack, bool player, 
         sprung[i].advance(surface + preload, k, sqrtf(k) * 1.29f);
         sprung[i].z = limit(sprung[i].z, surface - .159f, surface + .177f);
         float run = (speed - turn * side * trackHalf) / max(.72f, cosf(state.wheelAngle(i)));
-        if (!(i < 2 && handbrake)) state.spin[i] = remainderf(state.spin[i] + run * step / tire, TAU);
+        if (i < 2 && wheelspin > 0)
+            state.spin[i] = remainderf(state.spin[i] + wheelspin * step, TAU);
+        else if (!(i < 2 && handbrake))
+            state.spin[i] = remainderf(state.spin[i] + run * step / tire, TAU);
     }
     float a = sprung[0].z, b = sprung[1].z, c = sprung[2].z, d = sprung[3].z;
     state.rise = (a + b + c + d) * .25f - p.y;

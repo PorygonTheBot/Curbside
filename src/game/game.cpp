@@ -812,6 +812,9 @@ void Game::drive(const Input& in) {
     auto& c = street.cars[street.controlled];
     float speed = dot(velocity, c.facingDir()), dt = step;
     bool sport = c.kind == COUPE, truck = c.kind == VAN, slide = in.held[SPACE];
+    // Issue #12: the handbrake pins the car, so throttle at walking pace lights
+    // up the rear tyres. Steering walks the tail around, turning it into a donut.
+    bool burnoutSpinning = slide && in.up() && abs(speed) < 6.f;
     // Issue #1: top speeds are now reachable. The old linear drag
     // (abs(speed)*.087) capped every car near 60-70 mph no matter the
     // nominal top. Quieter drag below 30 m/s, quadratic above, and much
@@ -825,6 +828,7 @@ void Game::drive(const Input& in) {
     float rack = atanf(2 * axle * rate * steering / max(7.6f, abs(speed)));
     c.rig.state.steer = rack;
     float turn = (speed * tanf(rack) / (2 * axle) * (slide ? 1.36f : 1.f) + c.rig.yawKick) * dt;
+    if (burnoutSpinning) turn += steering * 1.95f * dt;
     if (c.vehicleDamage > 62.f) turn += sinf(now * 11.f + pose.p.x) * .011f * dt;
     c.rig.yawKick *= expf(-3.85f * dt);
     float yaw = pose.yaw + turn;
@@ -837,9 +841,12 @@ void Game::drive(const Input& in) {
     float drag = (in.up() || in.down() ? .11f : 1.92f) + abs(speed) * (abs(speed) > 30.f ? .055f : .028f) +
                  speed * speed * .0009f + (slide ? 14 : 0);
     speed = sign(speed) * max(0.f, abs(speed) - drag * dt);
-    speed = limit(speed, -9.f, top);
-    float skid = dot(velocity, r) * expf(-grip * dt);
-    velocity = f * speed + r * skid;
+    speed = limit(speed, -9.f, burnoutSpinning ? 3.5f : top);
+    float slip = dot(velocity, r) * expf(-grip * dt);
+    // A lit-up rear axle steps out, but only so far: the slide is held near
+    // the tyre's own slip speed instead of building without limit.
+    if (burnoutSpinning) slip = mix(slip, -steering * 2.2f, follow(9, dt));
+    velocity = f * speed + r * slip;
     V prev = pose.p;
     V dest = prev + velocity * dt;
     auto wall = [&](V v) {
@@ -875,13 +882,34 @@ void Game::drive(const Input& in) {
     pose.p.y = floorLevel(dest);
     pose.speed = dot(velocity, f);
     pose.wheel += pose.speed * dt / .348f;
-    pose.lean = limit(skid * .028f, -.11f, .11f);
+    pose.lean = limit(slip * .028f, -.11f, .11f);
     pose.braking = slide || (in.down() && speed > 0);
+    // Rubber and smoke from the slipping rear tyres.
+    pose.burnout = burnoutSpinning;
+    if ((burnoutSpinning || (slide && len(velocity.flat()) > 4.f)) && now - lastSkid > .042f) {
+        lastSkid = now;
+        for (int side : {-1, 1})
+            skid(pose.p - f * axle + r * (trackHalf * side), f, .3f);
+        if (burnoutSpinning && noticeTime <= 0)
+            say(abs(steering) > .35f ? "DONUT" : "BURNOUT", 1.1f);
+    }
     c.p = pose.p;
     c.yaw = pose.yaw;
     c.wheel = pose.wheel;
     c.speed = pose.speed;
     if (in.tap[BOOST]) audio.play(HORN);
+}
+
+void Game::skid(V p, V dir, float width) {
+    auto marks = std::make_shared<vector<SkidMark>>();
+    if (pose.skids)
+        for (auto& mark : *pose.skids)
+            if (now - mark.time < 9) marks->push_back(mark);
+    if (marks->size() >= 180) marks->erase(marks->begin(), marks->begin() + 20);
+    V q = p.flat();
+    q.y = ground(q) + .012f;
+    marks->push_back({q, dir, now, width});
+    pose.skids = marks;
 }
 
 void Game::bail(V incoming, V normal, float strength, bool voluntary) {
@@ -2313,7 +2341,8 @@ void Game::update(const Input& in) {
             rig.lastSpeed = c.speed;
             continue;
         }
-        c.rig.tick(c.p, c.yaw, c.speed, c.kind, c.rig.state.steer, mine, mine && in.held[SPACE]);
+        c.rig.tick(c.p, c.yaw, c.speed, c.kind, c.rig.state.steer, mine, mine && in.held[SPACE],
+                   mine && pose.burnout ? 27.f : 0.f);
         if (mine) pose.chassis = c.rig.state;
     }
     updateDistrict();
