@@ -1481,6 +1481,14 @@ int checks() {
         }
     }
 
+    // Memory watchdog units (issue #11): getrusage reports bytes on macOS
+    // and KiB on Linux; peakMemoryKiB must normalise. The 3 GiB watchdog
+    // limit is 3,145,728 KiB; a real process is far below 1 GiB in KiB.
+    {
+        long kb = peakMemoryKiB();
+        verify(kb > 512 && kb < 1024L * 1024L, "Peak memory is reported in KiB on this platform");
+    }
+
     printf("%d / %d checks passed\n", tests - failed, tests);
     return failed ? 1 : 0;
 }

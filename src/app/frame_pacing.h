@@ -33,6 +33,11 @@ struct FrameGuard {
     }
 };
 
+// Peak resident memory in KiB, normalised per platform: getrusage reports
+// bytes on macOS and KiB on Linux, GetProcessMemoryInfo reports bytes on
+// Windows. The regression check asserts this stays in a sane range.
+long peakMemoryKiB();
+
 // Permit at most two outstanding frames. Wait in short intervals so the
 // window can still process close requests when the GPU falls behind.
 struct FrameQueue {
