@@ -17,8 +17,10 @@ int motorGear(float speed);
 // Car gearing (issue #1): five forward gears plus reverse. Redlines are
 // per-body so a fast coupe's tach reads differently from a van's.
 inline int carGear(float speed, int kind) {
-    constexpr float fast[] = {9.f, 17.f, 26.f, 36.f, 47.f};
-    constexpr float slow[] = {7.f, 13.f, 20.f, 28.f, 37.f};
+    // Issue #22: the shift gates sit below each body's top speed, so top gear
+    // is actually reachable. Sixth engages near the top of the run.
+    constexpr float fast[] = {9.f, 17.f, 25.f, 34.f, 43.f};
+    constexpr float slow[] = {7.f, 13.f, 19.f, 27.f, 35.f};
     const float* redline = (kind == 4 || kind == 6) ? fast : slow;  // COUPE / PATROL
     if (speed < -.1f) return 0;
     int gear = 1;
@@ -28,8 +30,8 @@ inline int carGear(float speed, int kind) {
 }
 
 inline float carPitch(float speed, int kind) {
-    constexpr float fast[] = {9.f, 17.f, 26.f, 36.f, 47.f, 54.f};
-    constexpr float slow[] = {7.f, 13.f, 20.f, 28.f, 37.f, 44.f};
+    constexpr float fast[] = {9.f, 17.f, 25.f, 34.f, 43.f, 52.f};
+    constexpr float slow[] = {7.f, 13.f, 19.f, 27.f, 35.f, 44.f};
     const float* redline = (kind == 4 || kind == 6) ? fast : slow;
     int gear = carGear(speed, kind);
     if (gear == 0) return .35f;
