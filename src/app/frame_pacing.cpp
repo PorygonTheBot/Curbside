@@ -108,7 +108,9 @@ struct IncidentLog {
 long peakMemoryKB() {
     struct rusage usage{};
     getrusage(RUSAGE_SELF, &usage);
-    return usage.ru_maxrss;  // already KiB on macOS
+    // macOS reports ru_maxrss in bytes; Linux reports KiB. Without this the
+    // 3 GiB watchdog limit reads as ~3 MiB and the app exits (125) on launch.
+    return usage.ru_maxrss / 1024;
 }
 #else
 struct IncidentLog {
@@ -151,6 +153,8 @@ long peakMemoryKB() {
 #endif
 
 }  // namespace
+
+long peakMemoryKiB() { return peakMemoryKB(); }
 
 void FrameGuard::watch() {
     using Clock = std::chrono::steady_clock;
