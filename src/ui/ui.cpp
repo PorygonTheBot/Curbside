@@ -388,10 +388,15 @@ void UI::play(const Game& g) {
             V light = i >= 15 ? red : i > 10 ? lemon : mint;
             rect(x + 41 + 8.52f * i, y - 31, 6, 16, float(i) < fill * 18 ? light : iron, 1, 2);
         }
-        if (g.street.controlled >= 0 && g.street.cars[g.street.controlled].vehicleDamage > 2.f) {
-            float dmg = g.street.cars[g.street.controlled].vehicleDamage;
-            rect(x + 150, y - 32, 48, 10, iron, 1, 2);
-            rect(x + 150, y - 32, 48 * limit(dmg / 100.f), 10, dmg > 62.f ? red : lemon, 1, 2);
+    }
+    // Body condition sits under the dash, clear of the tachometer bars.
+    if (g.driving() && g.street.controlled >= 0) {
+        float dmg = g.street.cars[g.street.controlled].vehicleDamage;
+        if (dmg > .5f) {
+            rect(x, y + 55, 207, 12, ink, .9f, 4);
+            text("BODY", x + 8, y + 57, 9.5f, milk, signage);
+            rect(x + 52, y + 58, 146, 6, iron, 1, 1);
+            rect(x + 52, y + 58, 146 * limit(dmg / 100.f), 6, dmg > 62.f ? red : dmg > 30.f ? lemon : mint, 1, 1);
         }
     }
     controls(g);
