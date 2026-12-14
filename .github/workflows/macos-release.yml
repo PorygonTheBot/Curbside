@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag to attach the macOS asset to (e.g. v1.2.1)"
         required: true
-        default: "v1.2.1"
+        default: "v1.3.0"
   release:
     types: [published]
 

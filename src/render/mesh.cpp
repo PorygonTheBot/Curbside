@@ -1,7 +1,5 @@
 #include "render/mesh.h"
 
-#include <cstdlib>
-
 Mesh town, actor, people, water, overlay;
 
 void Mesh::upload(bool stream, bool keep) {
@@ -45,24 +43,6 @@ void emit(V p, V n, V c, int mat) {
 }  // namespace
 
 void tri(V a, V b, V c, V col, int m, V n) {
-    // Temporary debug: log high, wide triangles to locate floating geometry.
-    static FILE* dump = nullptr;
-    static bool ready = false;
-    if (!ready) {
-        ready = true;
-        const char* path = getenv("CURBSIDE_DUMP");
-        if (path) dump = fopen(path, "w");
-    }
-    if (dump) {
-        V A = base.pos(a), B = base.pos(b), C = base.pos(c);
-        float lo = min(A.y, min(B.y, C.y));
-        float wx = max(A.x, max(B.x, C.x)) - min(A.x, min(B.x, C.x));
-        float wz = max(A.z, max(B.z, C.z)) - min(A.z, min(B.z, C.z));
-        if (lo > 3.f && (wx > 8.f || wz > 8.f))
-            fprintf(dump, "%.1f %.1f %.1f  %.1f %.1f %.1f  %.1f %.1f %.1f  w=%.1f h=%.1f d=%.1f c=%.0f,%.0f,%.0f\n",
-                    A.x, A.y, A.z, B.x, B.y, B.z, C.x, C.y, C.z, wx, max(A.y, max(B.y, C.y)) - lo, wz,
-                    col.x * 255, col.y * 255, col.z * 255);
-    }
     if (dot(n, n) < .1f) n = unit(cross(b - a, c - a));
     emit(a, n, col, m);
     emit(b, n, col, m);
