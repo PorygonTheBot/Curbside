@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 1
 
       - name: Configure (universal arm64 + x86_64, min macOS 11)
         run: >
