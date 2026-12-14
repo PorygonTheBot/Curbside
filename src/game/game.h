@@ -162,6 +162,10 @@ struct Game {
     void updateContact(const Input& in);
     void update(const Input& in);
     Pose displayPose() const;
+    // Copy the current time-of-day lighting into a pose. Live frames and the
+    // recorded tape both go through here, so a replay keeps the light it was
+    // ridden in (issue #13).
+    void light(Pose& p) const;
     static float clearPath(V target, V eye);
     Camera getCamera(const Pose& p, float aspect) const;
 };
