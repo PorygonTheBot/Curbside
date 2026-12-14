@@ -1,0 +1,12 @@
+Curbside / Hudson Run (modular version)
+
+Derived from the single-file game "C++ BMX Game" / Curbside.cpp published as a
+GitHub gist:
+  https://gist.github.com/OminousIndustries/d3527d4de4dff88fdf4ab31d0d3f54f9
+  https://gist.github.com/velocityfactor/a34861a181add505ff548fae9fab5d6b
+
+All credit for the original game design, code and embedded data belongs to its
+authors. This repository reorganizes that source into modules and adds a build
+system and tests. No license was stated on the original gists; no license is
+granted here on the original's behalf. Street geometry is from City of New York
+Open Data (see src/data/nyc_data.h).

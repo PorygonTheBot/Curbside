@@ -1,0 +1,154 @@
+#include "audio/audio.h"
+
+#include <dlfcn.h>
+#include <unistd.h>
+
+int motorGear(float speed) {
+    constexpr float shift[] = {10.3f, 16.1f, 22.8f, 30.6f, 39.2f};
+    int gear = 1;
+    for (float redline : shift)
+        if (speed > redline) gear++;
+    return gear;
+}
+
+Audio audio;
+
+void Audio::run() {
+    // The simple client ABI is looked up only if the desktop supplies it.
+    void* lib = dlopen("libpulse-simple.so.0", RTLD_LAZY | RTLD_LOCAL);
+    if (!lib) return;
+    struct SampleSpec {
+        int format;
+        uint32_t rate;
+        uint8_t channels;
+    };
+    struct BufferAttr {
+        uint32_t maxBytes, target, prebuffer, minRequest, fragment;
+    };
+    using Open = void* (*)(const char*, const char*, int, const char*, const char*, const SampleSpec*,
+                           const void*, const BufferAttr*, int*);
+    using Write = int (*)(void*, const void*, size_t, int*);
+    auto open = (Open)dlsym(lib, "pa_simple_new");
+    auto write = (Write)dlsym(lib, "pa_simple_write");
+    auto close = (void (*)(void*))dlsym(lib, "pa_simple_free");
+    if (!open || !write || !close) {
+        dlclose(lib);
+        return;
+    }
+    SampleSpec spec{3, 44100, 2};
+    BufferAttr attr{~0u, 6144, ~0u, ~0u, ~0u};
+    void* sink = open(nullptr, "Curbside BMX", 1, nullptr, "Freestyle", &spec, nullptr, &attr, nullptr);
+    if (!sink) {
+        dlclose(lib);
+        return;
+    }
+    int16_t pcm[512];
+    while (active) {
+        synthesize(pcm, 256);
+        if (write(sink, pcm, sizeof pcm, nullptr) < 0) break;
+    }
+    close(sink);
+    dlclose(lib);
+}
+
+void Audio::synthesize(int16_t* pcm, int frames) {
+    unsigned e = events.exchange(0);
+    for (int j = 0; j < SOUND_COUNT; j++)
+        if (e & (1u << j)) age[j] = 0;
+    float roll = speed.load(), spark = grind.load(), level = muted ? 0 : volume.load();
+    bool beat = music.load();
+    float motorNote = sportEngine.load();
+    float pitch = motor.load(), drift = skidding.load(), accel = rev.load();
+    for (int i = 0; i < frames; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        float hiss = int32_t(seed) / 2147483648.f;
+        filtered += .17f * (hiss - filtered);
+        rolling += .0035f * (roll - rolling);
+        pulse = fmodf(pulse + (.0005f * rolling), 1.f);
+        float y = (filtered * .066f + hiss * .013f + (pulse < .05f ? .026f : 0)) * rolling;
+        float t = clock / 44100.f;
+        y += spark * (.112f * hiss + .052f * sinf(t * 6153 + hiss));
+        enginePitch += (pitch - enginePitch) * .0012f;
+        piston = fmodf(piston + TAU * (38.f + enginePitch * 123.f) / 44100.f, TAU);
+        y += limit(enginePitch * 18.f) * (.039f + .038f * accel) *
+             (.89f * sinf(piston) + .54f * sinf(2 * piston) + .45f * sinf(3 * piston) + .25f * filtered);
+        float bikeFreq = .5f * TAU * (37 + 395 * clutch);
+        motoPhase = fmodf(motoPhase + bikeFreq / 44100.f, TAU);
+        clutch += (motorNote - clutch) * .00091f;
+        float throttle = .052f + .039f * accel + .025f * clutch;
+        // Pulses and induction noise get brighter as the revs climb.
+        y += throttle * limit(clutch * 16.f) *
+             (.51f * sinf(motoPhase) + sinf(motoPhase * 2) + (.24f + .39f * clutch) * sinf(4 * motoPhase) +
+              .125f * sinf(6 * motoPhase) + .52f * filtered);
+        y += .048f * drift * (hiss + sinf(5811 * t));
+        if (beat) {
+            int b = clock / 7200, bar = b % 16;
+            float u = (clock % 7200) / 44100.f;
+            if (bar == 0 || bar == 7 || bar == 10 || bar == 14)
+                y += .19f * sinf(u * 314 + 18 * (1 - expf(-u * 21))) * expf(-u * 21);
+            if (bar == 4 || bar == 12) y += .148f * (hiss + filtered) * expf(-u * 19);
+            y += .058f * hiss * expf(-u * (b % 2 ? 58 : 101));
+            float bt = (clock % 28800) / 44100.f, nt = (clock % 14400) / 44100.f;
+            float low = bt * bass[(b / 4) % 8] * TAU;
+            y += .105f * (sinf(low) + .29f * sinf(2 * low)) * expf(-bt * 3.6f) *
+                 limit((28800 - clock % 28800) / 300.f);
+            float n = riff[(b / 2) % 16] * nt * TAU;
+            y += .047f * (sinf(n + .84f * sinf(n * 2)) + sinf(n * 1.498f) * .5f) * expf(-nt * 9) *
+                 limit((14400 - clock % 14400) / 300.f);
+        }
+        for (int j = 0; j < SOUND_COUNT; j++) {
+            float a = age[j];
+            if (a >= 1) continue;
+            age[j] += 1.f / 44100;
+            switch (j) {
+            case TICK:
+                y += .138f * sinf(a * 3600) * expf(-81 * a);
+                break;
+            case START:
+            case LAND: {
+                float note = j == START ? 392 : 660;
+                y += .142f * sinf(TAU * (a + max(0.f, a - .072f) * .5f) * note) * expf(-a * 10);
+                break;
+            }
+            case JUMP:
+                y += .23f * (filtered + sinf(a * 510) * .4f) * expf(-a * 26);
+                break;
+            case SPIN:
+                y += .076f * (filtered * 2 + sinf(a * (2411 - a * 2414))) * expf(-a * 6);
+                break;
+            case LOCK:
+                y += .195f * (sinf(a * 7520) + hiss) * expf(-a * 17);
+                break;
+            case CRUNCH:
+                y += (.39f * filtered + .16f * hiss + .24f * sinf(a * (364.f - 154 * a))) * expf(-8 * a);
+                y += .086f * (sinf(a * 4661) + sinf(a * 2734) + hiss) * expf(-10 * a) * cosf(a * 95);
+                break;
+            case SWISH:
+                y += .214f * filtered * expf(-112.f * (a - .087f) * (a - .087f));
+                break;
+            case POP:
+                y += (.52f * hiss + .45f * filtered) * expf(-47 * a);
+                y += .31f * sinf(1320 * a / (1 + 6 * a)) * expf(-23 * a);
+                break;
+            case THUD:
+                y += (.326f * sinf(a * (689 - 1160 * a)) + .27f * filtered) * expf(-20 * a);
+                break;
+            case BUMP:
+                y += .28f * (filtered + sinf(a * 348)) * expf(-a * 34);
+                break;
+            case REWIND:
+                y += .129f * sinf(a * (9401 - 13274 * a) + sinf(a * 121) * 4) * expf(-a * 6);
+                break;
+            case HORN:
+                y += .11f * (sinf(a * 1961) + sinf(a * 2470)) * limit((.28f - a) * 27);
+                break;
+            case SPLASH:
+                y += .24f * (filtered + .45f * hiss) * expf(-a * 6);
+                break;
+            }
+        }
+        gain += .002f * (level - gain);
+        pcm[2 * i] = pcm[2 * i + 1] = int16_t(limit(y * gain, -1.f, 1.f) * 21800);
+        clock = (clock + 1) % (7200 * 32);
+    }
+}

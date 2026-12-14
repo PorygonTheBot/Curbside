@@ -1,0 +1,51 @@
+#pragma once
+
+// Ride builds, arcade state and the per-frame Pose snapshot shared by sim and art.
+
+#include <memory>
+
+#include "art/skeleton.h"
+#include "core/math.h"
+#include "vehicles/softbody.h"
+
+// Bike-space coordinates in metres: X forward, Y up, Z to the drive side.
+struct Build {
+    const char *name, *spec;
+    unsigned enamel, trim, rim, tire;
+    float lift, rear;
+};
+
+inline const Build bikes[] = {
+    {"FIRE ESCAPE", "STREET   /   20\"   /   4 PEGS", 0xff4c1c, 0xffbe24, 0xdbdce1, 0x191925, .0f, -.524f},
+    {"SLIPSTREAM", "RACE   /   20\"   /   ALLOY", 0x18d5d4, 0xfcf4d5, 0x233349, 0xb88145, -.054f, -.567f},
+    {"AFTER HOURS", "FLATLAND   /   20\"   /   5 SPOKE", 0xa060ff, 0xff487c, 0xfff8db, 0x282432, .036f, -.496f}};
+
+// Compact per-pose arcade effects. Replays retain their own unchanging list of marks.
+struct SplashMark {
+    V p, dir, groundPoint;
+    float time;
+};
+
+struct Arcade {
+    bool active = false, locked = false, hit = false, spark = false;
+    int charges = 10;
+    float delay = 0, refill = 0, flash = 0, turn = 0;
+    V focus, contact;
+};
+
+struct Pose {
+    V p;
+    Arcade arcade;
+    std::shared_ptr<const vector<SplashMark>> marks;
+    Travel travel = BMX;
+    int vehicleType = 0;
+    Chassis chassis;
+    CombatPose combat;
+    Skeleton skeleton;
+    std::shared_ptr<const LoosePose> loose;
+    bool braking = false;
+    vector<Extra> scene;
+    float yaw = 0, time = 0, pitch = 0, lean = 0, spin = 0, flip = 0, bar = 0, wheel = 0, pedal = 0, steer = 0,
+          tuck = 0, speed = 0;
+    float grind = 0, wetness = 0, air = 0;
+};

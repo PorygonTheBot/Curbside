@@ -1,0 +1,114 @@
+# Curbside / Hudson Run
+
+> **Origin and credit.** Curbside / Hudson Run is a modular rework of a
+> single-file C++ game published as a GitHub gist:
+> <https://gist.github.com/OminousIndustries/d3527d4de4dff88fdf4ab31d0d3f54f9>
+> (an earlier copy of the same game is at
+> <https://gist.github.com/velocityfactor/a34861a181add505ff548fae9fab5d6b>).
+> The game design, code and embedded data come from that original. This repository
+> splits it into a `src/` tree with a Makefile and adds self-tests; it is not
+> affiliated with the original authors. See [NOTICE](NOTICE).
+
+New York and Jersey City, 1999. An open-world freestyle game: walk, ride BMX,
+skate, drive and ride motorcycles through Midtown, downtown and the Jersey docks.
+Linux, C++17, OpenGL 3.3, X11. Everything visible and audible is generated in
+code. PulseAudio is optional at runtime.
+
+## Build
+
+Requirements (Ubuntu / WSL): `g++` (C++17), `make`, `libx11-dev`, `libgl-dev`.
+
+```sh
+make -j          # release build -> ./Curbside
+make debug       # -O0 -g build  -> build/debug/Curbside
+make clean
+```
+
+From Windows, the VS Code build task (`Ctrl+Shift+B`) runs `make` inside WSL.
+
+## Run and test
+
+```sh
+./Curbside            # play
+make test             # ./Curbside --test : 155 headless simulation checks
+make smoke            # ./Curbside --smoke: GPU integration check, needs a display
+tools/check_headers.sh  # every header compiles on its own
+```
+
+Under WSL2 (WSLg), Mesa may fall back to the slow software renderer
+(`llvmpipe`). To use the GPU:
+
+```sh
+GALLIUM_DRIVER=d3d12 ./Curbside
+```
+
+On a persistent stall the game exits and writes an incident record to
+`curbside.log`.
+
+## Controls
+
+| Action | Keys |
+| --- | --- |
+| Start (Times Square) | Enter |
+| Walk / BMX / skate | 1 / 2 / 3 |
+| Grab nearby motorcycle | 4 |
+| Take or exit the nearest ride | G |
+| Move / steer | WASD or arrows |
+| Boost, sprint, honk | Shift |
+| Jump / handbrake (car) | Space |
+| Spin / flip / barspin or kickflip (in the air) | Q, E / F, B / X |
+| Grind | Land parallel to a rail; jump again to exit |
+| Motorcycle wheelie / stoppie / tuck | Hold Space / X / Shift (release to land and bank points) |
+| Punch / kick / guard (on foot) | J / K / L (hold L + A/D to circle a rival) |
+| Arcade 9MM on foot | 5 toggles; A/D aim, J or left click fires |
+| Stylised blood effects | F8 |
+| Bail / replay | T / Z |
+| Look behind | Hold V |
+| Orbit camera / cycle cameras | O / C |
+| Street camera tilt / skyline view | U / Y (A/D rotate, W/S altitude; simulation pauses) |
+| District directory | I (arrows choose, Enter travels; stops 19 and 20 are the original square and the Jersey docks) |
+| Respawn / pause / toggle on-screen controls | R / Esc / H |
+| Quit from anywhere | F10 |
+
+Free roam only. Replays, damage and points last for the current session.
+
+## Source layout
+
+```
+src/
+  main.cpp              entry point: game loop, --test and --smoke dispatch
+  core/math             vectors, bases, matrices, camera, shared RNG
+  platform/             X11 window + GLX context, input, GL/X11 include wrappers
+  audio/                procedural audio over PulseAudio (dlopen'd at runtime)
+  render/               mesh building, text, palette, shaders, renderer, street view
+  world/                NYC survey decoding (metro), terrain, props, city,
+                        Midtown props, landmarks, streamed skyline, makeWorld()
+  vehicles/             soft-body lattice and rig, car body meshes
+  art/                  skeletons, bicycles/skateboards, motorcycles, characters
+  physics/              falling-body broad phase, ragdolls, loose rides
+  game/                 pose, stops, replay/records, traffic, street sim, Game
+  ui/                   HUD, menus, frame composition
+  app/                  fixed-step clock, stall watchdog, GPU frame queue
+  tests/                --test simulation checks and --smoke GPU check
+  data/nyc_data.cpp     embedded street geometry (see nyc_data.h for sources)
+```
+
+Conventions:
+
+- Each module is a `.h` / `.cpp` pair. Headers use `#pragma once`, contain types,
+  constants, declarations and small inline helpers, and must compile on their
+  own (`tools/check_headers.sh`).
+- Function bodies and global objects are defined once in the `.cpp`. Helpers
+  used by only one file live in an anonymous namespace there.
+- Larger member functions are defined out of line; one-liners stay in the class.
+- Module dependencies run one way, roughly in the order listed above.
+- Shared constants are C++17 `inline` variables; globals are `extern` in headers.
+- `core/math.h` brings `std::abs/min/max/string/vector` into scope because the
+  game code is written against those unqualified names.
+- Only `platform/x11.h` includes Xlib/GLX headers (Xlib defines macros such as
+  `None`, `Bool` and `True` that leak into every includer).
+
+## Data credits
+
+Street geometry comes from City of New York Open Data (modern survey, period art
+direction). Sources and projection details are in `src/data/nyc_data.h`.

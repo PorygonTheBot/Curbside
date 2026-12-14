@@ -1,0 +1,1022 @@
+#include "tests/self_test.h"
+
+#include "app/frame_pacing.h"
+#include "art/skeleton.h"
+#include "core/math.h"
+#include "game/game.h"
+#include "game/pose.h"
+#include "game/records.h"
+#include "game/stops.h"
+#include "game/street.h"
+#include "game/traffic.h"
+#include "platform/input.h"
+#include "platform/x11.h"
+#include "vehicles/softbody.h"
+#include "world/landmarks.h"
+#include "world/layout.h"
+#include "world/metro.h"
+#include "world/skyline.h"
+#include "world/terrain.h"
+
+int checks() {
+    int tests = 0, failed = 0;
+    auto verify = [&](bool ok, const char* name) {
+        printf("%-5s %s\n", ok ? "PASS" : "FAIL", name);
+        ++tests;
+        if (!ok) ++failed;
+    };
+    auto advance = [](Game& g, Input& k, int n) {
+        for (int i = 0; i < n; i++) {
+            g.update(k);
+            k.consume();
+        }
+    };
+    Game g;
+    g.spot = stopCount - 2;
+    Input k;
+    k.tap[LEFT] = true;
+    advance(g, k, 1);
+    verify(g.bike == 2, "Bike select wraps");
+    k.tap[RIGHT] = true;
+    advance(g, k, 1);
+    k.tap[ENTER] = true;
+    advance(g, k, 1);
+    verify(g.mode == RIDE && g.bike == 0, "Ride the selected bike");
+    k.tap[REPLAY] = true;
+    advance(g, k, 1);
+    verify(g.mode == RIDE, "Empty tape is safe");
+    k.held[W] = true;
+    advance(g, k, 96);
+    float speed = g.pose.speed;
+    k.held[W] = false;
+    advance(g, k, 24);
+    verify(g.pose.p.z < 24 && speed > 5 && g.pose.speed < speed, "Acceleration and coasting friction");
+    k.held[D] = true;
+    advance(g, k, 46);
+    k.clear();
+    verify(g.pose.yaw > .56f && g.pose.p.x > 0, "Steering changes direction");
+    k.held[S] = true;
+    advance(g, k, 54);
+    k.clear();
+    verify(g.pose.speed < 1, "Braking and reverse");
+    g.reset(true);
+    k.tap[SPACE] = true;
+    k.tap[Q] = true;
+    advance(g, k, 44);
+    verify(g.contact == AIR && g.pose.p.y > 1.12f && abs(g.pose.spin) > PI, "Jump, gravity and spin");
+    advance(g, k, 75);
+    verify(g.contact == PAVEMENT && g.score == 300 && g.tape.title == "360", "Landed rotation and score");
+    int first = g.score;
+    k.tap[SPACE] = true;
+    k.tap[F] = true;
+    k.tap[BAR] = true;
+    advance(g, k, 110);
+    verify(g.chain == 2 && g.score > first + 2 * (520 + 185), "Flip, barspin and linked multiplier");
+    k.tap[REPLAY] = true;
+    V before = g.pose.p;
+    int pts = g.score;
+    float clock = g.now;
+    advance(g, k, 36);
+    verify(g.mode == PLAYBACK && g.tape.read > 0 && g.tape.read < .3f, "Z starts slow-motion replay");
+    for (int i = 0; i < 2500 && g.mode == PLAYBACK; i++) advance(g, k, 1);
+    verify(g.mode == RIDE && g.now == clock && g.score == pts && len(g.pose.p - before) < .00001f,
+           "Replay preserves live state");
+    advance(g, k, 336);
+    verify(!g.chain, "Combo timeout");
+    k.tap[SPACE] = k.held[E] = true;
+    advance(g, k, 112);
+    k.clear();
+    verify(g.tape.title == "720" && g.awarded > first * 2, "Held rotations increase complexity");
+    k.tap[RESET] = true;
+    pts = g.score;
+    advance(g, k, 1);
+    verify(g.pose.p.z == 26 && g.score == pts && g.chain == 0, "Reset keeps banked score");
+    g.reset(true);
+    k.held[W] = true;
+    advance(g, k, 220);
+    verify(g.contact == AIR && g.pose.p.y > 1.2f, "Ramp launches without jump input");
+    k.tap[B] = true;
+    advance(g, k, 96);
+    verify(g.contact == GRIND && g.line.backs == 1 && g.line.distance > 1, "Backflip to descending rail catch");
+    advance(g, k, 170);
+    verify(g.contact == PAVEMENT && g.score > 1100 && g.tape.title.find("GRIND") != string::npos,
+           "Grind distance and landing points");
+    advance(g, k, 410);
+    verify(g.pose.p.z > -38 && abs(angleDiff(g.pose.yaw, PI)) < .12f, "Quarter-pipe return");
+    g.reset(true);
+    advance(g, k, 323);
+    k.tap[SPACE] = true;
+    advance(g, k, 2);
+    verify(g.contact == AIR && g.ySpeed > 5, "Hop off a rail");
+    k.tap[REPLAY] = true;
+    advance(g, k, 107);
+    verify(g.queuedReplay && g.mode == RIDE && g.contact == GRIND && g.line.locks == 2,
+           "Stay queued through a second rail catch");
+    for (int i = 0; i < 120 && g.mode == RIDE; ++i) advance(g, k, 1);
+    verify(g.mode == PLAYBACK && g.contact == PAVEMENT && g.tape.title.find("GRIND") != string::npos,
+           "Play the entire queued line on landing");
+    k.tap[REPLAY] = true;
+    advance(g, k, 1);
+    verify(g.mode == RIDE, "Leave replay early");
+    k.clear();
+    g.reset(true);
+    g.pose.p = {3.65f, 0, 22.5f};
+    g.velocity = -Z * 7;
+    advance(g, k, 6);
+    verify(g.pose.wetness > 0, "Riding through a puddle");
+    g.pose.p = {32, .105f, 14};
+    g.pose.yaw = PI / 2;
+    g.velocity = X * 9;
+    advance(g, k, 145);
+    verify(g.pose.p.x > 34 && g.pose.p.x < 36.5f, "Solid storefront wall");
+    k.tap[PAUSE] = true;
+    advance(g, k, 1);
+    clock = g.now;
+    advance(g, k, 20);
+    verify(g.now == clock && g.mode == PAUSED, "Pause freezes the run");
+    k.tap[B] = true;
+    advance(g, k, 1);
+    verify(g.mode == GARAGE, "Return to bike select");
+
+    // The original trick line, with a board instead of the bike.
+    k.clear();
+    g.reset(true);
+    k.tap[BOARD_KEY] = true;
+    k.held[W] = true;
+    advance(g, k, 231);
+    k.tap[BAR] = true;
+    advance(g, k, 101);
+    verify(g.onBoard() && g.contact == GRIND && g.line.bars == 1, "Skateboard kickflip to rail");
+    advance(g, k, 248);
+    verify(g.score > 0 && g.tape.title.find("KICKFLIP") != string::npos, "Bank a skateboard combo");
+    k.clear();
+    k.tap[BMX_KEY] = true;
+    advance(g, k, 1);
+    verify(g.pose.travel == BMX, "Switch back to BMX on landing");
+    k.tap[REPLAY] = true;
+    advance(g, k, 17);
+    Pose clip = g.displayPose();
+    verify(g.mode == PLAYBACK && clip.travel == SKATE && !clip.scene.empty(),
+           "Replay keeps the board and surrounding traffic");
+
+    k.clear();
+    g.reset(true);
+    size_t ai = 0;
+    while (ai < g.street.cars.size() && (g.street.cars[ai].track < 0 || g.street.cars[ai].kind == PATROL)) ++ai;
+    verify(ai < g.street.cars.size() && g.street.people.size() > 60, "Both districts populated");
+    if (ai < g.street.cars.size()) {
+        V start = g.street.cars[ai].p;
+        advance(g, k, 72);
+        auto car = g.street.cars[ai];
+        verify(len(start - car.p) > 1, "Moving civilian traffic");
+        g.pose.p = car.p + rightOf(car.facingDir()) * 1.68f;
+        size_t people = g.street.people.size();
+        k.tap[GRAB] = true;
+        advance(g, k, 1);
+        verify(g.driving() && g.street.controlled == int(ai) && g.pose.vehicleType == car.kind &&
+                   g.street.people.size() == people + 1,
+               "Take an occupied car and release its driver");
+    }
+
+    k.clear();
+    g.reset(true);
+    k.tap[FOOT_KEY] = true;
+    k.held[W] = true;
+    advance(g, k, 90);
+    verify(g.walking() && g.pose.p.z < 24 && g.pose.speed > 3, "Walk on foot");
+    k.held[BOOST] = true;
+    k.tap[SPACE] = true;
+    advance(g, k, 18);
+    verify(g.contact == AIR && g.pose.p.y > .3f && g.pose.speed > 5, "Sprint and jump");
+    k.clear();
+    advance(g, k, 120);
+    verify(g.contact == PAVEMENT && g.pose.speed < .1f, "Land and stop on foot");
+
+    g.reset(true);
+    auto& walker = g.street.people.front();
+    walker.from = {0, 0, 21};
+    walker.to = {0, 0, 17};
+    walker.p = walker.from;
+    k.held[W] = true;
+    advance(g, k, 166);
+    verify(walker.fall > 0 && !g.heat && g.incidents == 1, "One BMX collision leaves the patrol idle");
+    k.clear();
+    advance(g, k, 320);
+    verify(g.street.people.front().fall == 0 && g.street.people.front().panic > 0, "Pedestrian recovers and runs");
+
+    k.clear();
+    g.reset(true);
+    g.reportCollision();
+    advance(g, k, 90);
+    g.reportCollision();
+    verify(g.incidents == 1 && !g.warning() && !g.heat, "A pile-up counts as a single incident");
+    advance(g, k, 185);
+    g.reportCollision();
+    verify(g.warning() && !g.heat, "A second incident gives a warning without a pursuit");
+    advance(g, k, 360);
+    verify(!g.warning() && g.incidents == 2, "Warning clears while the grace period continues");
+    advance(g, k, 1082);
+    verify(!g.incidents && !g.heat, "Twelve quiet seconds clear the record");
+    k.tap[GRAB] = true;
+    advance(g, k, 1);
+    verify(g.driving() && !g.heat && g.incidents == 1, "Take a civilian car without an immediate chase");
+
+    g.reset(true);
+    g.report(1);
+    g.report(1);
+    k.tap[GRAB] = true;
+    advance(g, k, 1);
+    verify(g.driving() && g.street.controlled == 0 && g.heat == 1 && g.nearestCop < 50 && !g.warning(),
+           "A third incident starts the pursuit");
+    k.tap[GRAB] = true;
+    advance(g, k, 1);
+    verify(g.walking() && g.street.controlled < 0 && !g.street.cars[0].occupied(), "Leave the car in the street");
+    k.tap[GRAB] = true;
+    advance(g, k, 1);
+    verify(g.driving() && g.heat == 1, "Re-enter the same car without extra heat");
+    advance(g, k, 655);
+    verify(g.heat == 0 && g.pose.travel == BMX && g.notice.find("BUSTED") != string::npos,
+           "Patrol catches a stationary driver");
+
+    advance(g, k, 1020);
+    bool patrolRestored = true;
+    for (auto& c : g.street.cars)
+        if (c.kind == PATROL && c.track < 0) patrolRestored = false;
+    verify(patrolRestored, "Patrol merges back into traffic");
+
+    k.clear();
+    g.reset(true);
+    k.tap[GRAB] = true;
+    k.held[W] = true;
+    advance(g, k, 111);
+    float beforeBrake = g.pose.speed;
+    k.clear();
+    k.held[SPACE] = true;
+    advance(g, k, 50);
+    verify(beforeBrake > 8 && g.pose.speed < beforeBrake - 4, "Handbrake slows the car");
+    k.clear();
+    k.held[S] = true;
+    advance(g, k, 85);
+    verify(g.pose.speed < 0, "Brake into reverse");
+
+    verify(withinWorld({-202, 0, 34}) && !withinWorld({-202, 0, 10}) && deck(-202) > 6.6f,
+           "Raised bridge and river limits");
+    // Full round trip from the initial coupe. Drive using the same input
+    // and fixed time step as normal play, including ambient traffic.
+    k.clear();
+    g.reset(true);
+    advance(g, k, 24);
+    g.report(1);
+    g.report(1);
+    k.tap[GRAB] = true;
+    advance(g, k, 28);
+    k.held[W] = true;
+    for (int i = 0; i < 1400 && g.pose.p.x > -288; ++i) advance(g, k, 1);
+    verify(g.driving() && g.pose.p.x < -287 && !g.heat && g.score >= 250, "Escape across the Hudson");
+    k.clear();
+    k.held[S] = true;
+    for (int i = 0; i < 210 && g.pose.speed >= 10.39f; ++i) advance(g, k, 1);
+    k.clear();
+    for (int i = 0; i < 460 && g.pose.p.x >= -316; ++i) {
+        k.held[W] = g.pose.speed < 10.5f;
+        advance(g, k, 1);
+    }
+    verify(g.pose.p.x <= westBank && g.district().find("JERSEY") == 0 && g.score == 250,
+           "Cross into Jersey in free roam");
+    k.held[A] = true;
+    for (int i = 0; i < 440; ++i) {
+        bool aligned = g.pose.yaw < -4.506f;
+        if (aligned) break;
+        k.held[W] = g.pose.speed < 10.5f;
+        advance(g, k, 1);
+    }
+    k.held[W] = true;
+    for (int i = 0; i < 1300 && g.pose.p.x < eastBank; ++i) {
+        float target = -1.5f * PI - limit((g.pose.p.z - 39.6f) * .061f, -.23f, .23f);
+        float diff = target - g.pose.yaw - g.steering * .14f;
+        k.held[A] = diff < -.009f;
+        k.held[D] = diff > .009f;
+        advance(g, k, 1);
+    }
+    verify(g.driving() && g.pose.p.x >= eastBank && g.score == 250, "Drive back without a timed challenge");
+    // Wheel and cage tests exercise the same 120 Hz integration as live play.
+    k.clear();
+    g.reset(true);
+    k.tap[GRAB] = true;
+    k.held[D] = true;
+    advance(g, k, 48);
+    auto still = g.pose.chassis;
+    verify(still.wheelAngle(3) > still.wheelAngle(2) && still.wheelAngle(2) > .4f && still.wheelAngle(1) == 0 &&
+               abs(g.pose.yaw + PI / 2) < .001f,
+           "Steer in place with distinct inside and outside front wheels");
+    k.tap[ORBIT] = true;
+    k.held[W] = true;
+    advance(g, k, 65);
+    verify(g.orbit && abs(g.pose.chassis.spin[3] - still.spin[3]) > .01f &&
+               abs(g.pose.chassis.spin[0] - g.pose.chassis.spin[1]) > .02f,
+           "Orbit camera and independent wheel rotation");
+    verify(g.pose.chassis.pitch > 0 && g.pose.chassis.roll < -.01f &&
+               g.street.cars[0].rig.sprung[0].z < g.street.cars[0].rig.sprung[1].z,
+           "Suspension reacts to acceleration and cornering");
+    k.clear();
+    k.held[SPACE] = true;
+    float rear = g.pose.chassis.spin[1];
+    advance(g, k, 29);
+    verify(g.pose.chassis.pitch < -.003f && rear == g.pose.chassis.spin[1], "Brake dive with locked rear wheels");
+    Rig testRig;
+    testRig.tick({-202, 6.8f, 41.5f}, PI / 2, 0, SEDAN, 0, false, false);
+    verify(abs(testRig.state.travel[0] - testRig.state.travel[1]) > .085f,
+           "Separate contact heights on bridge curb");
+    Rig small, large;
+    V point = {2.25f, .58f, .69f};
+    small.hit(point, -X, 6);
+    large.hit(point, -X, 31);
+    auto settle = [&](Rig& rig, int ticks) {
+        for (int i = 0; i < ticks; i++) rig.tick({}, 0, 0, COUPE, 0, true, false);
+    };
+    settle(large, 9);
+    auto firstDent = large.state;
+    settle(small, 184);
+    settle(large, 184);
+    float depth = -large.state.deformation(point).x;
+    verify(depth > .3f && depth > -small.state.deformation(point).x + .15f,
+           "Permanent plastic set grows with crash speed");
+    verify(depth > len(large.state.deformation({-2.25f, .58f, -.69f})) + .25f,
+           "Damage stays local to the struck corner");
+    verify(firstDent.dent != large.state.dent && abs(firstDent.deformation(point).x + depth) > .001f,
+           "Elastic rebound and immutable deformation snapshots");
+    for (int n = 0; n < 32; n++) {
+        int side = n % 2 ? -1 : 1;
+        large.hit({2.24f, .62f, side * .79f}, unit(V(-1, 0, side * .58f)), 41.f);
+        settle(large, 38);
+    }
+    settle(large, 180);
+    bool bounded = true;
+    for (auto& d : *large.state.dent) bounded &= std::isfinite(len(d)) && len(d) < 1.15f;
+    verify(bounded && large.soft->awake == 0, "Repeated high speed impacts stay bounded and settle");
+
+    auto carRun = [&]() {
+        k.clear();
+        g.reset(true);
+        k.tap[GRAB] = true;
+        advance(g, k, 1);
+        g.clearPursuit();
+        g.pose.p = {4, 0, 14};
+        g.pose.yaw = g.cameraYaw = PI / 2;
+        g.street.cars.resize(1);
+        g.street.people.clear();
+        g.street.cars[0].p = g.pose.p;
+        g.street.cars[0].yaw = g.pose.yaw;
+        k.held[W] = true;
+    };
+    carRun();
+    for (int i = 0; i < 425 && g.wreck.last.empty(); i++) advance(g, k, 1);
+    verify(!g.wreck.last.empty() && g.pose.speed < 0 && g.pose.chassis.dent,
+           "Impact with a storefront buckles the nose and rebounds");
+    k.clear();
+    k.tap[REPLAY] = true;
+    advance(g, k, 90);
+    V crashPosition = g.pose.p;
+    verify(g.mode == PLAYBACK && g.crashView && !g.displayPose().chassis.dent,
+           "Crash replay includes the approach");
+    advance(g, k, 205);
+    verify(g.mode == PLAYBACK && g.displayPose().chassis.dent && len(g.pose.p - crashPosition) < .001f,
+           "Replay shows the impact without advancing the live car");
+    k.tap[REPLAY] = true;
+    advance(g, k, 120);
+    float savedDent = g.pose.chassis.deformation({2.25f, .58f, 0}).x;
+    k.tap[GRAB] = true;
+    advance(g, k, 20);
+    k.tap[GRAB] = true;
+    advance(g, k, 5);
+    verify(g.driving() && savedDent < -.12f &&
+               abs(g.pose.chassis.deformation({2.25f, .58f, 0}).x - savedDent) < .002f,
+           "The same car keeps its dents after exit and re-entry");
+    carRun();
+    g.street.parked({23, 0, 14}, X, SEDAN);
+    advance(g, k, 230);
+    verify(g.pose.chassis.dent && g.street.cars[1].rig.state.dent && g.street.cars[1].p.x > 23.1f,
+           "Car-to-car impulse moves and deforms both bodies");
+    k.clear();
+    g.reset(true);
+    verify(!g.street.cars[0].rig.state.dent && g.wreck.last.empty(), "A new free roam session starts clean");
+
+    auto onFoot = [&]() {
+        k.clear();
+        g.reset(true);
+        k.tap[FOOT_KEY] = true;
+        k.tap[PUNCH] = true;
+    };
+    onFoot();
+    advance(g, k, 8);
+    verify(g.walking() && g.fight.attack == 1 && g.fight.targetHealth == 100, "No hit during punch windup");
+    advance(g, k, 22);
+    verify(g.fight.targetHealth == 71 && g.fight.chain == 1, "Single jab registers once");
+    advance(g, k, 134);
+    verify(g.fight.health == 77, "NPC responds to the player");
+    advance(g, k, 620);
+    verify(g.fight.down > 0 && g.pose.skeleton && g.pose.combat.down > .85f,
+           "Player ragdoll from melee knockdown");
+    advance(g, k, 260);
+    verify(g.fight.down == 0 && g.fight.health >= 65 && g.walking(), "Player gets up in free roam");
+    onFoot();
+    advance(g, k, 50);
+    k.held[GUARD] = true;
+    advance(g, k, 90);
+    verify(g.fight.health == 100 && g.notice == "BLOCK", "Guard stops an incoming hit");
+    onFoot();
+    advance(g, k, 107);
+    k.held[GUARD] = true;
+    advance(g, k, 36);
+    verify(g.fight.health == 100 && g.notice == "PARRY", "Timed guard staggers the opponent");
+    onFoot();
+    k.held[PUNCH] = true;
+    advance(g, k, 118);
+    verify(g.notice == "KNOCKDOWN" && !g.heat && g.incidents == 1, "Three punches count as one knockdown");
+    onFoot();
+    k.tap[PUNCH] = false;
+    k.held[KICK] = true;
+    advance(g, k, 43);
+    verify(g.fight.targetHealth == 44 && g.pose.combat.kick > .84f, "Kick has separate timing and power");
+    onFoot();
+    g.street.people.clear();
+    advance(g, k, 40);
+    verify(!g.heat && g.fight.opponent < 0, "A missed swing hits nobody");
+    // Exercise the same input path as a rider, including a mid-trick bail,
+    // immediate replay request, return to live physics and a fresh mount.
+    k.clear();
+    g.reset(true);
+    k.held[W] = true;
+    advance(g, k, 232);
+    k.tap[B] = true;
+    advance(g, k, 19);
+    k.clear();
+    k.tap[BAIL] = true;
+    advance(g, k, 1);
+    verify(g.walking() && g.pose.skeleton && g.pose.loose && g.pose.loose->gear == BMX && !g.tape.recording &&
+               g.chain == 0 && g.score == 0,
+           "Airborne bail separates the rider and cancels the trick");
+    k.tap[REPLAY] = true;
+    advance(g, k, 40);
+    verify(g.waitingForCrash && g.mode == RIDE, "Early replay waits for the landing");
+    auto limbCheck = [](const Bones& s) {
+        return abs(len(s[SHOULDER] - s[SHOULDER + 1]) - .409f) < .05f &&
+               abs(len(s[HIP] - s[KNEE]) - .434f) < .054f && abs(len(s[KNEE] - s[FOOT]) - .426f) < .054f;
+    };
+    verify(g.pose.skeleton && limbCheck(*g.pose.skeleton),
+           "Midair ragdoll preserves shoulder width and leg lengths");
+    advance(g, k, 158);
+    verify(g.mode == PLAYBACK && g.wipeout && g.crashView && g.pose.loose &&
+               len(g.pose.loose->frame.o - g.pose.p) > .8f,
+           "BMX and rider land independently");
+    V live = g.pose.p;
+    advance(g, k, 185);
+    auto frame = g.displayPose();
+    verify(frame.loose && frame.skeleton && len(g.pose.p - live) < .001f &&
+               len((*frame.skeleton)[BELLY] - g.riderFall.points[BELLY]) > .15f,
+           "Wipeout replay retains earlier joint and gear poses and freezes live physics");
+    k.tap[REPLAY] = true;
+    advance(g, k, 128);
+    verify(g.mode == RIDE && g.walking() && !g.fight.down && !g.pose.skeleton && g.pose.loose &&
+               abs(g.pose.p.y - ground(g.pose.p)) < .01f,
+           "Get up on foot with dropped equipment still visible");
+    k.tap[BMX_KEY] = true;
+    advance(g, k, 2);
+    verify(g.pose.travel == BMX && !g.pose.loose && !g.dropped.active, "Remount without duplicating the bike");
+    for (auto travel : {BMX, SKATE}) {
+        k.clear();
+        g.reset(true);
+        if (travel == SKATE) {
+            k.tap[BOARD_KEY] = true;
+            advance(g, k, 1);
+        }
+        g.pose.p = {31, .105f, 14};
+        g.pose.yaw = g.cameraYaw = PI / 2;
+        g.velocity = X * 10;
+        g.mercy = 0;
+        advance(g, k, 85);
+        verify(g.pose.skeleton && g.pose.loose && g.pose.loose->gear == travel,
+               travel == BMX ? "BMX crash into a storefront throws the rider"
+                             : "Skateboard crash throws the skater");
+        float top = 0;
+        for (int i = 0; i < 286; i++) {
+            advance(g, k, 1);
+            if (g.pose.skeleton) top = max(top, (*g.pose.skeleton)[HEAD].y);
+        }
+        verify(top < 3.6f && g.walking() && !g.pose.skeleton && !hardObstacle(g.pose.p, .35f),
+               "A trapped limb cannot launch the player through a wall");
+    }
+    k.clear();
+    g.reset(true);
+    g.pose.p.x = 6.92f;
+    k.held[W] = true;
+    advance(g, k, 170);
+    bool walkerFell = false;
+    for (auto& w : g.street.people)
+        if (w.fall > 0 && limbCheck(w.rag.points)) walkerFell = true;
+    verify(walkerFell && g.pose.skeleton && !g.heat && g.incidents == 1, "Hard BMX contact ragdolls both people");
+    k.clear();
+    g.reset(true);
+    g.pose.p = {-60, 0, 28.37f};
+    g.pose.yaw = g.cameraYaw = -PI / 2;
+    g.street.parked({-80, 0, 28.37f}, X, TAXI);
+    k.tap[BOARD_KEY] = true;
+    k.held[W] = true;
+    advance(g, k, 334);
+    verify(g.pose.skeleton && g.pose.loose && g.pose.loose->gear == SKATE && (*g.pose.skeleton)[BELLY].y > .88f,
+           "Skater lands on the hood while the board drops to the street");
+    // At the square a parked coupe blocks the shortest line, so the
+    // responding officer must leave the car and turn the corner on foot.
+    auto dispatch = [&]() {
+        k.clear();
+        g.reset(true);
+        k.tap[FOOT_KEY] = true;
+        advance(g, k, 1);
+        for (int i = 0; i < 3; ++i) g.report(1);
+        int id = 0;
+        for (auto& car : g.street.cars) {
+            if (car.chasing) return id;
+            ++id;
+        }
+        return -1;
+    };
+    int unit = dispatch();
+    advance(g, k, 324);
+    int officer = unit < 0 ? -1 : g.street.cars[unit].officer;
+    verify(officer >= 0 && g.street.people[officer].mode == LEAVING && abs(g.street.cars[unit].door) > .6f &&
+               !g.street.cars[unit].occupied() && g.caught == 0,
+           "Patrol parks clear of traffic and opens the door before pursuit");
+    if (officer >= 0) {
+        auto& car = g.street.cars[unit];
+        auto& cop = g.street.people[officer];
+        V parked = car.p;
+        advance(g, k, 112);
+        verify(cop.mode == FOLLOWING && cop.running > .85f && g.footChase && car.door == 0 &&
+                   len(car.p - parked) < .01f && g.caught == 0,
+               "Officer sprints around the parked car without a remote arrest");
+        advance(g, k, 132);
+        verify(g.caught > .2f && len(cop.p - g.pose.p) < 1.46f && g.heat,
+               "Arrest requires sustained close contact");
+        k.held[W] = k.held[BOOST] = true;
+        advance(g, k, 140);
+        verify(g.caught == 0 && g.heat && cop.mode == FOLLOWING,
+               "Sprinting breaks the hold and the officer keeps pursuing");
+        k.clear();
+        g.clearPursuit();
+        advance(g, k, 838);
+        verify(cop.mode == SEATED && car.driven && !car.chasing && car.door == 0 &&
+                   (car.merge >= 0 || car.track >= 0),
+               "Officer returns through the door and resumes patrol");
+    }
+    unit = dispatch();
+    advance(g, k, 495);
+    if (unit >= 0) {
+        auto& patrol = g.street.cars[unit];
+        V park = patrol.p;
+        k.tap[GRAB] = true;
+        advance(g, k, 1);
+        k.held[W] = true;
+        advance(g, k, 450);
+        verify(g.driving() && patrol.driven && patrol.chasing && patrol.officer >= 0 &&
+                   g.street.people[patrol.officer].mode == SEATED && len(patrol.p - park) > .35f,
+               "Driving away sends the officer back to the cruiser for a vehicle pursuit");
+    }
+    dispatch();
+    advance(g, k, 825);
+    verify(g.heat == 0 && g.notice.find("BUSTED") != string::npos,
+           "A pursuing officer can finish an arrest on foot");
+    // Input, score, replay and pursuit all share one live motorcycle, even
+    // after stunts, dismounting or losing the rider in a collision.
+    k.clear();
+    g.reset(true);
+    g.report(1);
+    g.report(1);
+    k.tap[MOTO_KEY] = true;
+    advance(g, k, 1);
+    int bikeId = g.street.controlled;
+    verify(g.motorcycling() && bikeId >= 0 && g.pose.vehicleType == SPORTBIKE && g.heat == 1,
+           "Take the street bike at the square with 4");
+    int roadCop = -1;
+    for (int i = 0; i < (int)g.street.cars.size(); i++) {
+        auto& c = g.street.cars[i];
+        if (c.chasing && c.kind == MOTORCOP) roadCop = i;
+    }
+    verify(roadCop >= 0 && g.street.cars[roadCop].occupied(), "Motorcycle patrol responds to a stolen bike");
+    k.held[W] = true;
+    advance(g, k, 84);
+    k.held[SPACE] = true;
+    advance(g, k, 98);
+    verify(g.motorcycling() && g.pose.pitch > .76f && g.moto.stunt == 1 && g.moto.distance > 4 && g.score == 0 &&
+               g.moto.frontRate < g.moto.rearRate,
+           "Throttle lifts the front tire and lets it coast");
+    k.held[SPACE] = false;
+    advance(g, k, 55);
+    int rearPoints = g.score;
+    verify(g.motorcycling() && g.pose.pitch == 0 && rearPoints > 0 && g.tape.title.find("WHEELIE") == 0,
+           "Touch down to bank a wheelie");
+    k.clear();
+    k.held[BAR] = true;
+    advance(g, k, 86);
+    verify(g.motorcycling() && g.pose.pitch < -.68f && g.pose.braking && g.pose.speed < 12,
+           "Front brake slows the motorcycle and lifts the rear tire");
+    k.tap[REPLAY] = true;
+    advance(g, k, 1);
+    k.clear();
+    advance(g, k, 67);
+    verify(g.mode == PLAYBACK && g.score > rearPoints && g.lastChain == 2 && g.tape.title.find("STOPPIE") == 0,
+           "Chain a stoppie, then start the queued replay");
+    advance(g, k, 136);
+    verify(g.displayPose().travel == MOTO && g.displayPose().pitch < -.24f && g.mode == PLAYBACK,
+           "Cinematic replay retains the motorcycle and stunt angle");
+    k.tap[REPLAY] = true;
+    advance(g, k, 1);
+    k.tap[BAIL] = true;
+    advance(g, k, 42);
+    bool fallen = false;
+    for (auto& e : g.pose.scene)
+        if (e.id == bikeId && e.wrecked && !e.mounted) fallen = true;
+    verify(g.walking() && g.pose.skeleton && fallen && g.street.controlled == -1 && g.wipeout,
+           "Bail leaves the rider and bike tumbling separately");
+    k.clear();
+    g.reset(true);
+    g.pose.p = {31, .105f, 14};
+    g.pose.yaw = g.cameraYaw = PI / 2;
+    g.street.parked(g.pose.p, X, CRUISER);
+    bikeId = (int)g.street.cars.size() - 1;
+    k.tap[GRAB] = true;
+    advance(g, k, 1);
+    g.velocity = X * 15;
+    g.mercy = 0;
+    advance(g, k, 69);
+    verify(g.pose.skeleton && g.street.cars[bikeId].fallen && g.wreck.title.find("NOMAD") == 0,
+           "A hard motorcycle collision ejects the rider automatically");
+    g.clearPursuit();
+    advance(g, k, 291);
+    if (g.street.cars[bikeId].fallen) {
+        g.pose.p = g.street.cars[bikeId].p + Z * .96f;
+        k.tap[MOTO_KEY] = true;
+        advance(g, k, 1);
+    }
+    verify(g.motorcycling() && g.street.controlled == bikeId && !g.street.cars[bikeId].fallen && !g.heat,
+           "Pick up that same dropped motorcycle without a second theft");
+    k.tap[GRAB] = true;
+    advance(g, k, 3);
+    verify(g.walking() && g.street.controlled == -1 && !g.street.cars[bikeId].occupied(),
+           "Park and step off a motorcycle with G");
+    for (int kind : {SPORTBIKE, MOTORCOP}) {
+        k.clear();
+        g.reset(true);
+        int target = -1;
+        for (int i = 0; i < (int)g.street.cars.size(); i++) {
+            auto& c = g.street.cars[i];
+            if (c.kind == kind && c.track >= 0 && c.occupied() && c.speed > 1) {
+                target = i;
+                break;
+            }
+        }
+        if (target >= 0) {
+            g.pose.p = g.street.cars[target].p + rightOf(g.street.cars[target].facingDir()) * .98f;
+            k.tap[GRAB] = true;
+            advance(g, k, 1);
+        }
+        bool displaced = false;
+        for (auto& w : g.street.people)
+            if (w.fall > 0) displaced = true;
+        verify(target >= 0 && g.motorcycling() && g.street.controlled == target && displaced &&
+                   g.street.cars[target].stolen && g.heat == (kind == MOTORCOP ? 2 : 0),
+               kind == SPORTBIKE ? "Jack a moving motorcycle and displace the rider"
+                                 : "Take a moving highway patrol motorcycle and trigger a mixed pursuit");
+    }
+    k.clear();
+    g.reset(true);
+    g.report(1);
+    g.report(1);
+    k.tap[MOTO_KEY] = true;
+    advance(g, k, 1);
+    roadCop = -1;
+    for (int i = 0; i < (int)g.street.cars.size(); i++)
+        if (g.street.cars[i].chasing && g.street.cars[i].kind == MOTORCOP) roadCop = i;
+    bool gotOff = false, tookOff = false, patrolBack = false;
+    for (int t = 0; t < 1210 && roadCop >= 0; t++) {
+        advance(g, k, 1);
+        auto& cop = g.street.cars[roadCop];
+        if (cop.officer < 0) continue;
+        auto& w = g.street.people[cop.officer];
+        if (w.mode == LEAVING && cop.door == 0 && !cop.occupied()) gotOff = true;
+        if (w.mode == FOLLOWING && w.running > .5f) tookOff = true;
+        if (!g.heat && w.mode == SEATED && cop.driven && (cop.track >= 0 || cop.merge >= 0)) {
+            patrolBack = true;
+            break;
+        }
+    }
+    verify(gotOff && tookOff && patrolBack, "Highway officer dismounts, chases on foot and returns to patrol");
+    k.clear();
+    g.reset(true);
+    g.street.cars.clear();
+    g.street.people.clear();
+    g.pose.p = {0, 0, 26};
+    g.street.parked(g.pose.p, -Z, SEDAN);
+    g.street.parked({0, 0, 18.8f}, -Z, SPORTBIKE);
+    g.street.cars[0].stolen = true;
+    k.tap[GRAB] = true;
+    advance(g, k, 1);
+    g.street.cars[1].merge = 0;
+    g.velocity = -Z * 18;
+    g.mercy = 0;
+    advance(g, k, 35);
+    verify(g.driving() && g.street.cars[1].fallen && !g.street.cars[1].occupied() && !g.street.people.empty() &&
+               g.street.people.front().fall > 0 && g.pose.speed > 7.5f,
+           "A moving car knocks down a motorbike and ejects its rider while retaining momentum");
+    // Use a short closed traffic lane so the test has one approaching
+    // driver, one leaving the area and independent pedestrian witnesses.
+    {
+        Street scene;
+        scene.circuit({{-55, 0, 30}, {55, 0, 30}, {55, 0, 37}, {-55, 0, 37}}, 2);
+        auto& lane = scene.routes.front();
+        for (int i = 0; i < 2; i++) {
+            auto& c = scene.cars[i];
+            c.kind = TAXI;
+            c.dist = lane.closest({i ? 12.f : -11.f, 0, 30});
+            c.speed = c.cruise = 10;
+            c.place(lane);
+        }
+        scene.footpath({3, 0, 24}, {3, 0, 31}, 1);
+        scene.footpath({11, 0, 22}, {11, 0, 29}, 1);
+        scene.footpath({12, 0, 8}, {12, 0, 16}, 1);
+        Pose observer;
+        observer.p = {0, 0, -40};
+        V point(0, 0, 30), first = scene.people[0].p;
+        scene.crash(point, 9);
+        auto run = [&](int ticks) {
+            for (int n = 0; n < ticks; n++) {
+                scene.traffic(observer);
+                scene.pedestrians();
+            }
+        };
+        run(24);
+        verify(scene.people[0].combat.flinch > .8f && scene.people[1].idle > 0 && scene.people[2].startle == 0 &&
+                   scene.people[2].panic == 0,
+               "Near witnesses flinch, others stop to look and distant pedestrians keep walking");
+        verify(scene.cars[0].brake > 0 && scene.cars[0].speed < 8 && scene.cars[1].speed > 9.9f,
+               "Approaching traffic brakes while the departing vehicle keeps moving");
+        scene.snapshot(observer);
+        bool brakes = false;
+        for (auto& e : observer.scene)
+            if (e.kind == TAXI && e.id == 0 && e.action < 0) brakes = true;
+        verify(brakes, "Brake lamps survive the replay snapshot");
+        run(145);
+        verify(scene.people[0].running > .85f && len(scene.people[0].p - point) > len(first - point) + 2,
+               "Frightened civilian runs away from the crash");
+        verify(scene.cars[0].speed < 1 && scene.cars[0].p.x < -4,
+               "An approaching driver stops short of the collision");
+        run(465);
+        verify(scene.cars[0].caution == 0 && scene.cars[0].speed > 5 && scene.people[0].panic == 0 &&
+                   scene.people[0].combat.flinch < .01f,
+               "Traffic and pedestrians resume after the danger clears");
+    }
+    {
+        Street sidewalkScene;
+        sidewalkScene.footpath({1.54f, 0, 24.94f}, {1.68f, 0, 25.47f}, 1);
+        sidewalkScene.footpath({-13.44f, 0, 45}, {-13.44f, 0, 91}, 1);
+        auto& a = sidewalkScene.people[0];
+        auto& b = sidewalkScene.people[1];
+        V pa = a.p, pb = b.p;
+        float phase = a.phase;
+        for (int i = 0; i < 40; i++) sidewalkScene.pedestrians();
+        verify(a.phase == phase && len(a.p - pa) < .01f,
+               "Idle walkers plant their feet instead of marching in place");
+        for (int i = 0; i < 380; i++) sidewalkScene.pedestrians();
+        verify(len(a.p - pa) > 2.1f && len(b.p - pb) > 2.1f && !hardObstacle(b.p, .2f),
+               "Short and obstructed pedestrian paths lead somewhere");
+    }
+    {
+        k.clear();
+        g.reset(true);
+        auto& bystander = g.street.people.front();
+        bystander.p = V(3, 0, 27);
+        k.tap[BAIL] = true;
+        advance(g, k, 12);
+        verify(g.pose.skeleton && bystander.combat.flinch > .68f && bystander.panic > 0,
+               "Actual rider ejection reaches nearby witnesses");
+    }
+    // Audit the metric map, including every street segment. Narrow roads
+    // at clipped waterfront exits should stop when the bumper reaches land's edge.
+    {
+        bool numbered[46] = {};
+        double meters = 0;
+        int steps = 0, blocked = 0;
+        for (auto& lane : ny.lanes) {
+            for (int i = 14; i <= 59; i++)
+                if (lane.name == fmt("E %d ST", i) || lane.name == fmt("W %d ST", i)) numbered[i - 14] = true;
+            float l = len(lane.b - lane.a);
+            meters += l;
+            for (float t = .36f; t < l; t += 1.3f) {
+                V p = lane.a + lane.f * t;
+                if (!ny.edge(p, 3.1f)) continue;
+                steps++;
+                if (solidCar(p, heading(lane.f))) blocked++;
+            }
+        }
+        int n = 0;
+        for (bool hit : numbered) n += hit;
+        verify(n == 46 && meters > 231000 && meters < 231050 && ny.lanes.size() == 3178,
+               "All streets 14 to 59 and 231 km of survey centerline in metres");
+        verify(steps > 150000 && blocked < 15, "Road clearances across the district, including covered streets");
+        int overhead = 0, landmarks = 0;
+        for (auto& site : ny.shapes) {
+            if (site.type == 5 && site.baseY > 0) overhead++;
+            if (site.type == 3 && signatureBuilding(site.bin)) landmarks++;
+        }
+        verify(overhead >= 29 && landmarks >= 11 && skyline.count > 9800 && ny.trees.size() > 6000 &&
+                   ny.stairs.size() > 220,
+               "Footprints, landmarks, overpasses, trees and subway sites decoded");
+        bool link = true;
+        for (float z = -111; z >= -205; z -= .1f)
+            for (float dir : {0.f, PI})
+                if (solidCar({24, 0, z}, dir)) link = false;
+        verify(link, "Downtown to Midtown link is open to full-size vehicles both ways");
+    }
+    k.clear();
+    g = Game{};
+    k.tap[ENTER] = true;
+    advance(g, k, 2);
+    verify(midtown(g.pose.p) && g.area == "TIMES SQUARE" && g.street.nearest(g.pose.p, true) >= 0,
+           "New game at Broadway with a ride in reach");
+    k.tap[SKYLINE_KEY] = true;
+    advance(g, k, 24);
+    float pausedTime = g.now;
+    k.held[A] = true;
+    advance(g, k, 60);
+    verify(g.mode == SKYLINE && pausedTime == g.now && g.skyAngle < g.pose.yaw + .35f,
+           "Skyline orbit freezes gameplay");
+    k.clear();
+    k.tap[SKYLINE_KEY] = true;
+    advance(g, k, 1);
+    k.tap[SPOTS] = true;
+    advance(g, k, 1);
+    k.tap[RIGHT] = true;
+    advance(g, k, 1);
+    k.tap[ENTER] = true;
+    advance(g, k, 2);
+    verify(g.mode == RIDE && len(g.pose.p - stops[10].pos) < 8, "Directory travels to Fifth Avenue");
+    bool locations = true, lively = true;
+    for (int id = 0; id < stopCount; id++) {
+        g.relocate(id, true);
+        advance(g, k, 16);
+        V q = g.pose.p;
+        if (hardObstacle(q, .28f) || len(q - stops[id].pos) > 9 || g.street.nearest(q, true) < 0)
+            locations = false;
+        if (midtown(q)) {
+            int traffic = 0, walking = 0;
+            for (auto& c : g.street.cars)
+                if (c.speed > 1 && len(q - c.p) < 170) traffic++;
+            for (auto& person : g.street.people)
+                if (len(person.p - q) < 90) walking++;
+            if (traffic < 4 || walking < 6) lively = false;
+        }
+    }
+    verify(locations, "Every directory stop is clear, with a motorcycle nearby");
+    verify(lively, "Traffic and pedestrians streamed in all Midtown neighborhoods");
+    g.relocate(0, true);
+    k.tap[MOTO_KEY] = true;
+    advance(g, k, 1);
+    k.held[W] = true;
+    advance(g, k, 83);
+    k.held[SPACE] = true;
+    advance(g, k, 97);
+    bool wheelie = g.motorcycling() && g.pose.pitch > .55f;
+    k.held[SPACE] = false;
+    advance(g, k, 48);
+    k.clear();
+    k.held[BAR] = true;
+    advance(g, k, 101);
+    bool stoppie = g.motorcycling() && g.pose.pitch < -.51f;
+    k.clear();
+    advance(g, k, 58);
+    verify(wheelie && stoppie && g.score > 0 && g.lastChain >= 2 && !g.heat,
+           "Wheelie to stoppie along the opening Times Square line");
+    k.tap[REPLAY] = true;
+    advance(g, k, 165);
+    verify(g.mode == PLAYBACK && g.displayPose().travel == MOTO && midtown(g.displayPose().p),
+           "Replay includes the Midtown motorcycle stunt");
+    k.clear();
+    g.reset(true);
+    g.pose.p = {24, 0, -117};
+    g.pose.yaw = g.cameraYaw = 0;
+    k.held[W] = true;
+    advance(g, k, 820);
+    verify(g.pose.p.z < -170 && g.street.city.first >= 0,
+           "Continuous ride north activates the city without a travel menu");
+
+    // Walk, draw and holster through the normal input path.
+    auto plaza = [&]() {
+        g.reset(true);
+        g.street.cars.clear();
+        g.street.people.clear();
+        g.street.footpath({0, 0, 18}, {-1, 0, 18}, 1);
+        g.street.people[0].p = {0, 0, 18};
+        g.street.people[0].idle = 1;
+        g.pose.yaw = g.cameraYaw = 0;
+        k.clear();
+        k.tap[ARCADE_KEY] = true;
+        advance(g, k, 1);
+    };
+    plaza();
+    verify(g.walking() && g.pose.arcade.active && g.pose.arcade.locked && lookup(XK_5) == ARCADE_KEY,
+           "Arcade mode from BMX picks up a nearby pedestrian");
+    k.tap[PUNCH] = true;
+    advance(g, k, 1);
+    verify(g.pose.arcade.hit && g.street.people[0].fall > 0 && g.pose.arcade.charges == 9 && !g.fight.attack &&
+               g.incidents == 1 && !g.heat,
+           "Arcade hit starts a ragdoll and counts as one incident");
+    Pose earlier = g.pose;
+    for (int j = 0; j < 20; j++) g.spatter(g.pose.p + Y, X);
+    verify(earlier.marks && earlier.marks->size() == 1 && g.pose.marks && g.pose.marks->size() == 12,
+           "Impact effects are bounded and replay history is immutable");
+    k.tap[BLOOD_KEY] = true;
+    advance(g, k, 1);
+    verify(!g.blood && !g.pose.marks && lookup(XK_F8) == BLOOD_KEY, "F8 clears blood effects");
+    plaza();
+    k.tap[CLICK] = true;
+    advance(g, k, 1);
+    verify(g.street.people[0].fall > 0 && !g.pose.marks && !g.blood, "Click works with blood effects off");
+    k.tap[ARCADE_KEY] = k.tap[BLOOD_KEY] = true;
+    advance(g, k, 1);
+    k.tap[PUNCH] = true;
+    advance(g, k, 1);
+    verify(!g.pose.arcade.active && g.fight.attack == 1 && g.blood, "Holstering restores hand combat");
+    plaza();
+    g.street.parked({0, 0, 22}, X, SEDAN);
+    k.tap[PUNCH] = true;
+    advance(g, k, 1);
+    verify(!g.pose.arcade.locked && !g.street.people[0].fall && g.street.cars[0].brake > 0 && g.pose.arcade.spark,
+           "Traffic screens pedestrians and reacts to the impact");
+    int obstacle;
+    verify(g.clipLine({4, 1.3f, 14}, {30, 1.3f, 14}, obstacle) == 1 && obstacle < 0,
+           "Clear view across the open avenue");
+    float wall = g.clipLine({24, 1.3f, 14}, {52, 1.3f, 14}, obstacle);
+    verify(wall > .42f && wall < .46f && obstacle < 0, "Storefront stops the effect at the first wall");
+    plaza();
+    g.street.people[0].p = {0, 0, 30};
+    g.street.people[0].from = {0, 0, 30};
+    g.street.people[0].to = {1, 0, 30};
+    k.tap[CLICK] = true;
+    advance(g, k, 1);
+    verify(!g.pose.arcade.locked && !g.street.people[0].fall && !g.incidents, "Players must face the action");
+    plaza();
+    g.street.parked({0, 0, 22}, X, PATROL);
+    k.tap[CLICK] = true;
+    advance(g, k, 1);
+    verify(g.heat == 2 && !g.incidents && !g.street.people[0].fall,
+           "Direct police contact starts a chase immediately");
+    plaza();
+    g.street.cars.clear();
+    g.street.parked({0, 0, 22}, X, SPORTBIKE);
+    g.street.cars[0].track = 0;
+    g.street.cars[0].driven = true;
+    k.tap[CLICK] = true;
+    g.updateArcade(k);
+    verify(g.street.cars[0].spill && g.street.people.size() == 2 && g.street.people.back().fall > 0 &&
+               g.pose.arcade.hit && g.incidents == 1,
+           "A moving motorcycle separates from its rider");
+    plaza();
+    g.street.people.clear();
+    k.held[PUNCH] = true;
+    advance(g, k, 292);
+    verify(!g.pose.arcade.charges && g.pose.arcade.refill > 0 && !g.heat,
+           "Holding J has a cooldown and automatic refill");
+    k.clear();
+    advance(g, k, 130);
+    verify(g.pose.arcade.charges == 10 && !g.pose.arcade.refill, "Charges are restored without an inventory menu");
+    k.tap[BOARD_KEY] = true;
+    advance(g, k, 1);
+    verify(g.onBoard() && !g.pose.arcade.active, "Switching to the skateboard clears arcade mode");
+    g.bail(X * 11, -X, 11);
+    verify(g.pose.skeleton && g.pose.marks, "A hard wipeout includes stylized impact effects");
+
+    // Stall recovery must drop debt, while short frames retain their time.
+    FrameClock tickBudget;
+    tickBudget.remainder = 0;
+    verify(tickBudget.advance(step * .25) == 0 && tickBudget.advance(step * .75) == 1,
+           "Sub-frame time is conserved at the 120 Hz physics rate");
+    verify(tickBudget.advance(.5) == FrameClock::maxSteps && tickBudget.advance(0) == 0 &&
+               tickBudget.advance(step * 2) == 2,
+           "A long stall cannot queue a second burst of catch-up work");
+
+    // Repro: the motorcycle fits beside the UN building but a car does not.
+    // A failed merge here used to regenerate an entire route 120 times/sec.
+    g.relocate(0, true);
+    V corner(2429.9636f, 0, -2711.6738f);
+    g.street.cars.clear();
+    g.street.parked(corner, forward(2.6546f), MOTORCOP);
+    unsigned planned = roads.searches;
+    for (int i = 0; i < 120; ++i) g.street.mergePatrol(g.pose.p);
+    verify(roads.searches > planned && roads.searches - planned <= 3,
+           "Blocked patrols keep a retry interval when merging into traffic");
+    V detour = roads.direction({24, 0, 14}, {42, 0, 14});
+    verify(roads.visits > 0 && roads.visits <= Roads::searchLimit && std::isfinite(len(detour)),
+           "A target inside a building has a bounded path search");
+
+    printf("%d / %d checks passed\n", tests - failed, tests);
+    return failed ? 1 : 0;
+}
