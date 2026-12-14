@@ -319,6 +319,21 @@ void drawImpacts(const Pose& p, bool blood) {
                 }
             }
         }
+    // A sustained burnout lays down a thick cloud behind the car (#26).
+    if (p.smokescreen > 0) {
+        V f = forward(p.yaw), r = rightOf(f);
+        float t = p.time;
+        for (int i = 0; i < 14; i++) {
+            float phase = fmodf(t * (.23f + .017f * i) + i * .61f, 1.f);
+            V base = p.p - f * (1.6f + 4.6f * phase) +
+                     r * ((i % 5 - 2) * .62f + .4f * sinf(t * 1.7f + i));
+            float s = (1.15f + 1.9f * phase) * p.smokescreen;
+            V c = mix(color(0x8e949c), color(0xd8dce1), .35f + .5f * phase);
+            orb(base + Y * (.55f + 2.1f * phase), {s, s * .78f, s}, c, 7, 4);
+            if (i % 2 == 0) orb(base + Y * (.4f + 1.2f * phase), {s * .7f, s * .6f, s * .72f},
+                               color(0xaeb4bb), 6, 3);
+        }
+    }
     // Tracers from officers' firearms, plus the muzzle flash that made them.
     if (p.shots)
         for (auto& s : *p.shots) {

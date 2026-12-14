@@ -59,6 +59,8 @@ struct Pose {
     Skeleton skeleton;
     std::shared_ptr<const LoosePose> loose;
     bool braking = false, burnout = false, underground = false;
+    // 0..1 smoke cloud from a sustained burnout (#26).
+    float smokescreen = 0;
     vector<Extra> scene;
     float yaw = 0, time = 0, pitch = 0, lean = 0, spin = 0, flip = 0, bar = 0, wheel = 0, pedal = 0, steer = 0,
           tuck = 0, speed = 0;

@@ -22,6 +22,8 @@ struct Game {
     float ySpeed = 0, airTime = 0, railAlong = 0, railDir = 1, railCool = 0, hopBuffer = 0;
     float idleOrbit = 1, lipTime = 0, lipYaw = 0, lipSpeed = 0, landDip = 0, slope = 0, cameraYaw = 0, cameraY = 0,
           impact = 0;
+    // Sustained burnout builds a smokescreen that hides the car (#26).
+    float burnoutCharge = 0;
     float now = 0, showcase = 0, change = 0, steering = 0, runTime = 0;
     int score = 0, chain = 0, best = 0, awarded = 0, lastChain = 0;
     float chainTime = 0, feedback = 0, noticeTime = 0;

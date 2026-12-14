@@ -737,6 +737,7 @@ void Game::changeTravel(Travel style) {
         pose.loose.reset();
     }
     pose.travel = style;
+    burnoutCharge = 0;
     pose.braking = false;
     if (style != MOTO && style != DRIVER) pose.vehicleType = TAXI;
     pose.chassis = {};
@@ -1005,6 +1006,22 @@ void Game::drive(const Input& in) {
     pose.braking = slide || (in.down() && speed > 0);
     // Rubber and smoke from the slipping rear tyres.
     pose.burnout = burnoutSpinning;
+    // A long burnout builds a cloud thick enough to break the pursuit (#26).
+    if (burnoutSpinning)
+        burnoutCharge = min(1.f, burnoutCharge + dt / 2.2f);
+    else
+        burnoutCharge = max(0.f, burnoutCharge - dt / 3.2f);
+    pose.smokescreen = burnoutCharge > .62f ? burnoutCharge : 0.f;
+    if (pose.smokescreen > 0 && heat > 0) {
+        escape += step * 1.9f * pose.smokescreen;
+        for (auto& cop : street.cars)
+            if (cop.chasing && len((cop.p - pose.p).flat()) < 34.f) {
+                cop.brake = max(cop.brake, .62f);
+                cop.speed = min(cop.speed, 2.f);
+                cop.planTime = .62f;
+            }
+        if (noticeTime <= 0) say("SMOKESCREEN", 1.1f);
+    }
     if ((burnoutSpinning || (slide && len(velocity.flat()) > 4.f)) && now - lastSkid > .042f) {
         lastSkid = now;
         for (int side : {-1, 1})
