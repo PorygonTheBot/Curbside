@@ -1,5 +1,7 @@
 #include "ui/ui.h"
 
+#include "app/version.h"
+
 #include "art/characters.h"
 #include "audio/audio.h"
 #include "game/pose.h"
@@ -197,6 +199,7 @@ void UI::garage(const Game& g) {
     for (int i = 0; i < 2; i++) chevron(bx + 308 + 14 * i, y + 676, 22, 1, ink);
     text("ESC   QUIT", bx, y + 760, 12.5f, sub, micro);
     text("F11   FULLSCREEN", bx + 350, y + 760, 12.5f, sub, micro, 1);
+    text(string("VERSION  ") + CURBSIDE_VERSION, w - 40, h - 34, 12.5f, sub, micro, 1);
     if (g.noticeTime > 0) text(g.notice, w - 40, 35, 18, milk, heavy, 1);
 }
 
@@ -535,6 +538,7 @@ void UI::pause(const Game& g) {
     text("BIKE SELECT", cx - 28, y + 592, 15, milk, signage);
     key("Q", cx + 226, y + 583, 32);
     text("QUIT", cx + 272, y + 592, 15, milk, signage);
+    text(string("VERSION  ") + CURBSIDE_VERSION, cx + 333, y + 625, 12.2f, color(0xa2b0c6), micro, 1);
 }
 
 V UI::mapPoint(V world, V centre, float cx, float cy, float span, float heading, bool rotate) const {
