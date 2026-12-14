@@ -119,6 +119,10 @@ void Game::rideMotorcycle(const Input& in) {
     pose.steer = mix(pose.steer, rack, follow(18, step));
     pose.tuck = mix(pose.tuck, limit((speed - 3) * .023f + (tucked ? .56f : 0)), follow(6, step));
     pose.braking = frontBrake || (in.down() && speed > 0);
+    if (in.tap[BOOST] && abs(speed) < 1.2f) {
+        audio.play(HORN_MOTO);
+        street.honked(pose.p);
+    }
     float load = limit((speed - start) / step, -23, 16);
     float pitch = frontLift  ? smooth((speed - 2.4f) / 4.5f) * (cruise ? .905f : 1.067f)
                   : rearLift ? -smooth((speed - .4f) / 4.4f) * (.95f + .058f * limit(v / 27))
@@ -995,7 +999,10 @@ void Game::drive(const Input& in) {
     c.yaw = pose.yaw;
     c.wheel = pose.wheel;
     c.speed = pose.speed;
-    if (in.tap[BOOST]) audio.play(HORN);
+    if (in.tap[BOOST]) {
+        audio.play(c.kind == VAN || c.kind == AMBULANCE ? HORN_TRUCK : HORN);
+        street.honked(pose.p);
+    }
 }
 
 void Game::skid(V p, V dir, float width) {

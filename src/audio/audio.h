@@ -78,6 +78,8 @@ enum Sound {
     BUMP,
     SPLASH,
     HORN,
+    HORN_MOTO,
+    HORN_TRUCK,
     CRUNCH,
     SWISH,
     THUD,

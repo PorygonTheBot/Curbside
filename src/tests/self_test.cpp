@@ -1264,6 +1264,20 @@ int checks() {
                "Engine voices differ per body (diesel, V8, V-twin, sport bike)");
     }
 
+    // Horn (#23): a honk startles nearby walkers and gives stopped traffic
+    // a hazard to look at.
+    {
+        g.reset(true);
+        Civilian w;
+        w.p = g.pose.p + X * 6.f;
+        w.p.y = floorLevel(w.p);
+        g.street.people.push_back(w);
+        int id = (int)g.street.people.size() - 1;
+        g.street.honked(g.pose.p);
+        verify(g.street.people[id].startle > 0.f, "Honking startles nearby pedestrians");
+        g.street.people.pop_back();
+    }
+
     // Ambulances (issue #3): siren level + stealable rig.
     {
         g.reset(true);

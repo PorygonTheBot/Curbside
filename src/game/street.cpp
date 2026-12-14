@@ -62,6 +62,23 @@ void Street::crash(V where, float speed) {
     }
 }
 
+void Street::honked(V p) {
+    for (auto& w : people) {
+        if (w.mode == SEATED || w.fall > 0) continue;
+        if (len((w.p - p).flat()) < 26.f) {
+            w.startle = max(w.startle, .6f);
+            w.alarm = p;
+        }
+    }
+    for (auto& c : cars) {
+        if (c.track < 0 || c.chasing) continue;
+        if (len((c.p - p).flat()) < 22.f && c.speed < 1.2f) {
+            c.caution = max(c.caution, .7f);
+            c.hazard = p;
+        }
+    }
+}
+
 bool Street::walkway(V p) const {
     if (hardObstacle(p, .24f)) return false;
     bool clear = true;

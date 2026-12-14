@@ -282,9 +282,25 @@ void Audio::synthesize(int16_t* pcm, int frames) {
             case REWIND:
                 y += .129f * sinf(a * (9401 - 13274 * a) + sinf(a * 121) * 4) * expf(-a * 6);
                 break;
-            case HORN:
-                y += .11f * (sinf(a * 1961) + sinf(a * 2470)) * limit((.28f - a) * 27);
+            case HORN: {
+                // Two-tone car horn with a short attack, breath and tail.
+                float env = limit(a * 55.f) * limit((.34f - a) * 9.f);
+                y += .115f * env * (sinf(a * 1961) + .82f * sinf(a * 2470) +
+                                    .38f * sinf(a * 3930) + .13f * filtered);
                 break;
+            }
+            case HORN_MOTO: {
+                // A small bike beeper: one bright note.
+                float env = limit(a * 90.f) * limit((.2f - a) * 16.f);
+                y += .085f * env * (sinf(a * 3180) + .35f * sinf(a * 6360));
+                break;
+            }
+            case HORN_TRUCK: {
+                // Air horns on a van: deep, slow and loud.
+                float env = limit(a * 30.f) * limit((.46f - a) * 7.f);
+                y += .145f * env * (sinf(a * 342) + .9f * sinf(a * 431) + .3f * sinf(a * 862));
+                break;
+            }
             case SPLASH:
                 y += .24f * (filtered + .45f * hiss) * expf(-a * 6);
                 break;
