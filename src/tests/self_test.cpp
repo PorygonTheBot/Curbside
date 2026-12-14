@@ -1256,6 +1256,14 @@ int checks() {
         }
     }
 
+    // Engine voices (#18): each body has its own firing rate and harmonics.
+    {
+        verify(engineTimbre(COUPE).span > engineTimbre(VAN).span + 60.f &&
+                   engineTimbre(SPORTBIKE).base > engineTimbre(SEDAN).base + 20.f &&
+                   engineTimbre(CRUISER).h2 > engineTimbre(CRUISER).h1,
+               "Engine voices differ per body (diesel, V8, V-twin, sport bike)");
+    }
+
     // Ambulances (issue #3): siren level + stealable rig.
     {
         g.reset(true);

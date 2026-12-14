@@ -14,6 +14,32 @@
 // freewheeling over the ramps while motorPitch supplies the engine note.
 int motorGear(float speed);
 
+// Per-body engine voice (#18): firing-rate base/span and harmonic mix. A taxi
+// inline-four, a lumpy V8, a diesel van and a screaming sport bike should not
+// share one oscillator.
+struct Timbre {
+    float base, span;               // idle firing Hz, extra Hz at redline
+    float h1, h2, h3, h4;           // harmonic weights
+    float rough;                    // induction/filtered noise mix
+};
+inline const Timbre& engineTimbre(int kind) {
+    static constexpr Timbre voice[] = {
+        {30, 92, .92f, .52f, .32f, .16f, .16f},   // TAXI
+        {27, 86, .88f, .58f, .38f, .20f, .18f},   // SEDAN
+        {24, 78, .90f, .62f, .30f, .18f, .22f},   // TOWNCAR
+        {18, 54, .96f, .78f, .34f, .22f, .46f},   // VAN (diesel)
+        {40, 155, .72f, .40f, .48f, .40f, .10f},  // COUPE (REDLINE)
+        {26, 98, .86f, .60f, .36f, .22f, .20f},   // WAGON
+        {33, 132, .78f, .46f, .44f, .34f, .12f},  // PATROL V8
+        {58, 335, .62f, .30f, .54f, .30f, .30f},  // SPORTBIKE
+        {22, 170, .70f, .92f, .26f, .30f, .28f},  // CRUISER V-twin
+        {24, 182, .70f, .94f, .24f, .28f, .26f},  // MOTORCOP V-twin
+        {16, 46, .98f, .82f, .30f, .24f, .52f},   // AMBULANCE diesel
+    };
+    int k = kind < 0 ? 0 : kind > 10 ? 10 : kind;
+    return voice[k];
+}
+
 // Car gearing (issue #1): five forward gears plus reverse. Redlines are
 // per-body so a fast coupe's tach reads differently from a van's.
 inline int carGear(float speed, int kind) {
@@ -75,6 +101,8 @@ struct Audio {
     int clock = 0;
     std::atomic<float> motor{0}, rev{0}, skidding{0};
     std::atomic<float> sportEngine{0};
+    // Current body (-1 on foot / BMX), so the synth can pick its voice.
+    std::atomic<int> engineKind{-1};
     // Siren wail level (0..1) from the nearest active ambulance; the synth
     // sweeps a triangle-ish tone while level > 0.
     std::atomic<float> siren{0};

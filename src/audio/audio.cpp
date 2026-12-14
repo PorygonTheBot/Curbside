@@ -1,5 +1,7 @@
 #include "audio/audio.h"
 
+#include "vehicles/softbody.h"
+
 #ifdef _WIN32
 #include "platform/win32.h"
 
@@ -189,18 +191,27 @@ void Audio::synthesize(int16_t* pcm, int frames) {
         float y = (filtered * .066f + hiss * .013f + (pulse < .05f ? .026f : 0)) * rolling;
         float t = clock / 44100.f;
         y += spark * (.112f * hiss + .052f * sinf(t * 6153 + hiss));
+        int kind = engineKind.load();
+        bool bike = kind >= SPORTBIKE && kind <= MOTORCOP;
+        const Timbre& voice = engineTimbre(kind);
         enginePitch += (pitch - enginePitch) * .0012f;
-        piston = fmodf(piston + TAU * (38.f + enginePitch * 123.f) / 44100.f, TAU);
-        y += limit(enginePitch * 18.f) * (.039f + .038f * accel) *
-             (.89f * sinf(piston) + .54f * sinf(2 * piston) + .45f * sinf(3 * piston) + .25f * filtered);
-        float bikeFreq = .5f * TAU * (37 + 395 * clutch);
-        motoPhase = fmodf(motoPhase + bikeFreq / 44100.f, TAU);
+        piston = fmodf(piston + TAU * (voice.base + enginePitch * voice.span) / 44100.f, TAU);
+        if (!bike && kind >= 0)
+            y += limit(enginePitch * 18.f) * (.039f + .038f * accel) *
+                 (voice.h1 * sinf(piston) + voice.h2 * sinf(2 * piston) +
+                  voice.h3 * sinf(3 * piston) + voice.h4 * sinf(4 * piston) + voice.rough * filtered);
         clutch += (motorNote - clutch) * .00091f;
-        float throttle = .052f + .039f * accel + .025f * clutch;
-        // Pulses and induction noise get brighter as the revs climb.
-        y += throttle * limit(clutch * 16.f) *
-             (.51f * sinf(motoPhase) + sinf(motoPhase * 2) + (.24f + .39f * clutch) * sinf(4 * motoPhase) +
-              .125f * sinf(6 * motoPhase) + .52f * filtered);
+        if (bike) {
+            // Bikes fire faster and carry the voice's own harmonic signature:
+            // a V-twin's uneven second pulse, an inline-four's scream.
+            float bikeFreq = .5f * TAU * (voice.base * .85f + voice.span * .82f * clutch);
+            motoPhase = fmodf(motoPhase + bikeFreq / 44100.f, TAU);
+            float throttle = .052f + .039f * accel + .025f * clutch;
+            y += throttle * limit(clutch * 16.f) *
+                 (voice.h1 * sinf(motoPhase) + voice.h2 * sinf(2 * motoPhase) +
+                  voice.h3 * sinf(3 * motoPhase) + voice.h4 * sinf(4 * motoPhase) +
+                  voice.rough * filtered);
+        }
         y += .048f * drift * (hiss + sinf(5811 * t));
         {
             float target = siren.load();
