@@ -18,6 +18,7 @@ namespace {
     NSRunAlertPanel(@"Curbside", [NSString stringWithUTF8String:message], @"OK", nil, nil);
     std::exit(1);
 }
+}  // namespace
 
 // The render view only needs to accept key events; pump() drains the event
 // queue itself, the same shape as the X11 and Win32 backends.
@@ -47,7 +48,7 @@ namespace {
 - (NSSize)window:(NSWindow*)sender willResizeToSize:(NSSize)frameSize {
     // frameSize is the outer size in points; the title bar adds a roughly
     // constant strip, so clamp on the content size instead.
-    NSRect content = [sender.contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
+    NSRect content = [sender contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
     CGFloat w = content.size.width, h = content.size.height;
     if (h > 0 && w / h > 32.0 / 9.0)
         h = w * 9.0 / 32.0;
@@ -66,6 +67,7 @@ namespace {
 
 @end
 
+namespace {
 // Window placement saved while borderless fullscreen is active.
 NSRect windowedFrame;
 NSUInteger windowedStyle = 0;
@@ -151,7 +153,13 @@ void WindowGL::init(bool hidden) {
         if (!context) fail("Cannot create an OpenGL context.");
         [context makeCurrentContext];
         glCtx = context;
-        if (loadGL() < 32) fail("Curbside needs OpenGL 3.3. Update macOS and try again.");
+        {
+            const GLubyte* version = glGetString(GL_VERSION);
+            int major = 0, minor = 0;
+            if (!version || std::sscanf(reinterpret_cast<const char*>(version), "%d.%d", &major, &minor) != 2 ||
+                major < 3 || (major == 3 && minor < 2))
+                fail("Curbside needs OpenGL 3.3. Update macOS and try again.");
+        }
 
         GLint swapInterval = 1;
         [context setValues:&swapInterval forParameter:NSOpenGLCPSwapInterval];
