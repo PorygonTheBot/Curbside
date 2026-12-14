@@ -374,6 +374,21 @@ void UI::play(const Game& g) {
             rect(x + 41 + 8.52f * i, y - 31, 6, 16, float(i) < fill * 18 ? light : iron, 1, 2);
         }
     }
+    if (g.driving()) {
+        rect(x, y - 41, 207, 38, ink, .94f, 8);
+        int gear = carGear(p.speed, p.vehicleType);
+        float fill = carPitch(p.speed, p.vehicleType);
+        text(gear == 0 ? "R" : fmt("%d", gear), x + 14, y - 32, 19, lemon, heavy);
+        for (int i = 0; i < 18; i++) {
+            V light = i >= 15 ? red : i > 10 ? lemon : mint;
+            rect(x + 41 + 8.52f * i, y - 31, 6, 16, float(i) < fill * 18 ? light : iron, 1, 2);
+        }
+        if (g.street.controlled >= 0 && g.street.cars[g.street.controlled].vehicleDamage > 2.f) {
+            float dmg = g.street.cars[g.street.controlled].vehicleDamage;
+            rect(x + 150, y - 32, 48, 10, iron, 1, 2);
+            rect(x + 150, y - 32, 48 * limit(dmg / 100.f), 10, dmg > 62.f ? red : lemon, 1, 2);
+        }
+    }
     controls(g);
     if (p.arcade.active) arcadeHud(g, y);
     if (g.walking() && (g.fight.focus > 0 || g.fight.health < 100)) {

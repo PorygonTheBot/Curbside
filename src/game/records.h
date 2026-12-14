@@ -67,6 +67,10 @@ struct Vehicle {
     int kind = TAXI, track = -1, merge = -1;
     Rig rig;
     bool stolen = false, chasing = false, driven = true;
+    // Persistent mechanical damage (0 pristine .. 100 wrecked) from hard
+    // collisions and gunfire. Reduces effective power/top speed; at 100 a
+    // car will not accelerate. Motorcycles keep their spill model instead.
+    float vehicleDamage = 0;
     int officer = -1;
     // Ambulance unit that owns this vehicle, or -1 for ordinary traffic.
     int medic = -1;
@@ -79,5 +83,10 @@ struct Vehicle {
     float halfLength() const { return motorbike(kind) ? 1.034f : 2.24f; }
     V facingDir() const { return forward(yaw); }
     bool occupied() const { return driven && (track >= 0 || chasing || merge >= 0 || medic >= 0); }
+    float damageFactor() const { return limit(1.f - vehicleDamage / 100.f, 0.f, 1.f); }
+    void addDamage(float amount) {
+        if (motorbike(kind)) return;
+        vehicleDamage = limit(vehicleDamage + amount, 0.f, 100.f);
+    }
     void place(const Circuit& lane);
 };

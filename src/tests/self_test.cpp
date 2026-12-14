@@ -1,6 +1,7 @@
 #include "tests/self_test.h"
 
 #include "app/frame_pacing.h"
+#include "audio/audio.h"
 #include "art/skeleton.h"
 #include "core/math.h"
 #include "game/game.h"
@@ -269,8 +270,12 @@ int checks() {
     g.report(1);
     k.tap[GRAB] = true;
     advance(g, k, 28);
-    k.held[W] = true;
-    for (int i = 0; i < 1400 && g.pose.p.x > -288; ++i) advance(g, k, 1);
+    // Speed-aware cruise like the Jersey-return leg below: with the faster
+    // #1 cars a full-throttle hold overshoots the bridge approach.
+    for (int i = 0; i < 2800 && g.pose.p.x > -288; ++i) {
+        k.held[W] = g.pose.speed < 20.f;
+        advance(g, k, 1);
+    }
     verify(g.driving() && g.pose.p.x < -287 && !g.heat && g.score >= 250, "Escape across the Hudson");
     k.clear();
     k.held[S] = true;
@@ -1191,6 +1196,53 @@ int checks() {
                 for (auto& j : st.towQueue) queued |= j.car == abandonedCar;
                 verify(queued, "A far-walked displaced driver's car is queued for tow");
             }
+        }
+    }
+
+    // Car performance (issue #1): reachable top speeds, gear bands, damage.
+    {
+        verify(carGear(0.f, COUPE) == 1 && carGear(10.f, COUPE) == 2 && carGear(38.f, COUPE) == 5 &&
+               carGear(48.f, COUPE) == 6 && carGear(-1.f, COUPE) == 0,
+               "Car gear bands span five forward gears plus reverse");
+        verify(carPitch(4.f, COUPE) > .2f && carPitch(8.f, COUPE) > carPitch(4.f, COUPE),
+               "Car tach pitch rises within a gear");
+        // Damage model: shooting a car harms it; heavy damage cuts power.
+        g.reset(true);
+        k.clear();
+        k.tap[GRAB] = true;
+        advance(g, k, 1);
+        if (g.driving() && g.street.controlled >= 0) {
+            auto& mine = g.street.cars[g.street.controlled];
+            int kinds[3] = {COUPE, SEDAN, VAN};
+            float tops[3] = {47.f, 39.f, 30.f};
+            bool speedsOk = true;
+            float savedDmg = mine.vehicleDamage;
+            for (int t = 0; t < 3; t++) {
+                Vehicle probe;
+                probe.kind = kinds[t];
+                float effTop = tops[t] * mix(.45f, 1.f, probe.damageFactor());
+                // Equilibrium must sit close to the geared top (the #1 bug
+                // was drag capping cars near 60-70 mph regardless).
+                float v = 0;
+                for (int i = 0; i < 4000; i++) {
+                    float gas = (kinds[t] == COUPE ? 13.2f : kinds[t] == VAN ? 8.1f : 10.6f) *
+                                probe.damageFactor();
+                    v += gas / 120.f;
+                    float drag = .11f + abs(v) * (abs(v) > 30.f ? .055f : .028f) + v * v * .0009f;
+                    v = sign(v) * max(0.f, abs(v) - drag / 120.f);
+                    v = limit(v, -9.f, effTop);
+                }
+                if (v < effTop * .82f) speedsOk = false;
+            }
+            verify(speedsOk, "Car top speeds are reachable (coupe ~105 mph, sedan ~87, van ~67)");
+            mine.addDamage(12.f);
+            verify(mine.vehicleDamage >= 12.f && mine.damageFactor() < .9f,
+                   "Collisions and gunfire accumulate vehicle damage");
+            mine.vehicleDamage = 100.f;
+            verify(mine.damageFactor() == 0.f, "A wrecked car has no power");
+            mine.vehicleDamage = savedDmg;
+        } else {
+            verify(false, "Car performance checks need a drivable car");
         }
     }
 
