@@ -40,11 +40,18 @@ struct Arcade {
     V focus, contact;
 };
 
+// A gunshot tracer, kept just long enough to be seen (issue #9).
+struct Shot {
+    V from, to;
+    float time;
+};
+
 struct Pose {
     V p;
     Arcade arcade;
     std::shared_ptr<const vector<SplashMark>> marks;
     std::shared_ptr<const vector<SkidMark>> skids;
+    std::shared_ptr<const vector<Shot>> shots;
     Travel travel = BMX;
     int vehicleType = 0;
     Chassis chassis;

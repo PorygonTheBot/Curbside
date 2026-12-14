@@ -1393,6 +1393,46 @@ int checks() {
                "Donut: steering swings the pinned car around");
     }
 
+    // Escalated police response (issue #9): firearms at two strikes, SWAT at three.
+    {
+        Game e;
+        e.spot = stopCount - 2;
+        e.relocate(e.spot, true);
+        e.mode = RIDE;
+        Input n;
+        n.tap[FOOT_KEY] = true;
+        advance(e, n, 12);
+        e.heat = 2;
+        e.street.cars[0].chasing = true;
+        e.street.people.emplace_back();
+        auto& cop = e.street.people.back();
+        cop = Civilian{};
+        cop.patrol = 0;
+        cop.mode = FOLLOWING;
+        cop.fire = .1f;
+        cop.p = e.pose.p + forward(e.pose.yaw) * 6.f;
+        cop.p.y = e.pose.p.y;
+        float health = e.fight.health;
+        n.clear();
+        advance(e, n, 150);
+        bool fired = e.pose.shots && !e.pose.shots->empty();
+        verify(e.walking() && e.fight.health < health && fired,
+               "Two strikes: officers draw and shoot at a fleeing suspect");
+        Game w;
+        w.spot = stopCount - 2;
+        w.relocate(w.spot, true);
+        w.mode = RIDE;
+        Input m;
+        m.tap[FOOT_KEY] = true;
+        advance(w, m, 2);
+        w.report(2);
+        bool armed = w.heat >= 2;
+        w.report(2);
+        int vans = 0;
+        for (auto& c : w.street.cars) vans += c.kind == VAN && c.chasing;
+        verify(armed && w.heat >= 3 && vans >= 2, "A third strike calls in the SWAT vans");
+    }
+
     // Map (issue #2): projection sanity + directory navigation/travel.
     {
         UI mui;
@@ -1404,6 +1444,14 @@ int checks() {
                "Map projection is north-up (east right, north up)");
         V rot = mui.mapPoint({100, 0, 0}, centre, 500, 400, 1000.f, PI / 2, true);
         verify(abs(rot.x - 500.f) < 1.f, "Heading-up rotation maps forward to up");
+        // The HUD minimap scales metres into its own panel; a road 450 m away
+        // must land on the rim, not on the centre pixel.
+        V anchor = {240, 170};
+        float size = 196.f, span = 900.f;
+        V rim = mui.mapPanel({450, 0, 0}, centre, anchor, size, span, 0.f);
+        V mid = mui.mapPanel({90, 0, 0}, centre, anchor, size, span, 0.f);
+        verify(abs(rim.x - (anchor.x + 98.f)) < .6f && abs(mid.x - (anchor.x + 19.6f)) < .6f,
+               "Minimap scales metres into the panel instead of collapsing on centre");
         // Directory: open, choose a stop, travel there.
         g.reset(true);
         k.clear();

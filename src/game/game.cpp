@@ -291,8 +291,16 @@ void Game::report(int severity) {
     }
     incidents = 0;
     incidentTime = 0;
+    int tier = heat;
     heat = min(4, heat + severity);
     escape = 0;
+    // Issue #9: severity decides how the department answers. Two strikes put
+    // guns in officers' hands; a third calls the SWAT van.
+    if (tier < 2 && heat >= 2) say("OFFICERS DRAWING", 2.f);
+    if (tier < 3 && heat >= 3) {
+        swatSquad();
+        say("SWAT DEPLOYED", 2.2f);
+    }
     int active = 0;
     for (auto& c : street.cars) active += c.chasing;
     while (active < min(3, heat)) {
@@ -524,10 +532,100 @@ bool Game::officers() {
     return contactMade;
 }
 
+void Game::shot(V from, V to) {
+    auto list = std::make_shared<vector<Shot>>();
+    if (pose.shots)
+        for (auto& s : *pose.shots)
+            if (now - s.time < .18f) list->push_back(s);
+    if (list->size() >= 24) list->erase(list->begin());
+    list->push_back({from, to, now});
+    pose.shots = list;
+}
+
+void Game::policeFire() {
+    if (heat < 2 || mode != RIDE || pose.skeleton) return;
+    for (auto& w : street.people) {
+        w.fire = max(0.f, w.fire - step);
+        if (w.patrol < 0 || w.mode != FOLLOWING || w.fall > 0 || w.injured || w.fire > 0) continue;
+        bool leo = w.swat || heat >= 2;
+        if (!leo) continue;
+        V from = w.p + Y * 1.31f;
+        V to = pose.p + Y * (driving() ? .82f : .98f);
+        float distance = len(to - from);
+        float reach = w.swat ? 27.f : 17.f;
+        if (distance > reach || !clearReach(from, to)) continue;
+        // Patrol officers close in before drawing; the SWAT team shoots from cover.
+        if (!w.swat && !driving() && distance > 8.5f) continue;
+        w.fire = (w.swat ? .62f : 1.05f) + rnd(0.f, .25f);
+        float aim = limit(1.42f - distance / (w.swat ? 52.f : 34.f));
+        bool onTarget = rnd() < aim * (driving() ? .55f : .9f);
+        V aimPoint = to;
+        if (onTarget) {
+            if (driving() || motorcycling()) {
+                // Rounds chew the bodywork rather than the rider.
+                auto& c = street.cars[street.controlled];
+                c.addDamage(w.swat ? 8.f : 4.5f);
+                pose.chassis.flash = max(pose.chassis.flash, .28f);
+                impact = max(impact, .35f);
+                audio.play(BUMP);
+            } else {
+                fight.health = max(0.f, fight.health - (w.swat ? 24.f : 12.f));
+                fight.hurt = .32f;
+                fight.quiet = 2.6f;
+                fight.invulnerable = .3f;
+                spatter(pose.p + Y * 1.05f, from - pose.p);
+                audio.play(THUD);
+                if (fight.health <= 0) {
+                    V dir = unit((pose.p - w.p).flat());
+                    bail(dir * 4.2f, -dir, 4.2f);
+                    say("SHOT DOWN", 1.8f);
+                } else
+                    say("SHOT", .5f);
+            }
+        } else
+            aimPoint = to + V(rnd(-1.f, 1.f), rnd(-.4f, 1.f), rnd(-1.f, 1.f)) * (1.f + distance * .06f);
+        shot(from, aimPoint);
+        audio.play(POP);
+    }
+}
+
+void Game::swatSquad() {
+    // Two armoured vans answer the call. Their officers leave on foot with the
+    // heavy weapon flag once they are close enough to deploy.
+    for (int n = 0; n < 2; n++) {
+        street.parked({-320, 0, -47}, Z, VAN);
+        auto& c = street.cars.back();
+        float best = 1e7f;
+        V target = pose.p.flat() - forward(cameraYaw) * (26.f + 7.f * n);
+        for (auto& lane : street.routes) {
+            for (float s = 0; s < lane.length; s += 6) {
+                V p = lane.point(s);
+                float distance = len(p - pose.p.flat()), cost = len(p - target);
+                if (distance < 22 || distance > 52 || cost >= best || solidCar(p, heading(pose.p - p)))
+                    continue;
+                bool free = true;
+                for (auto& v : street.cars)
+                    if (len(v.p.flat() - p) < 5.6f) free = false;
+                if (!free) continue;
+                best = cost;
+                c.p = p;
+            }
+        }
+        c.p.y = floorLevel(c.p);
+        c.speed = 0;
+        c.yaw = heading(pose.p - c.p);
+        c.chasing = true;
+        c.track = c.merge = -1;
+        c.planTime = c.stuck = 0;
+        c.driven = true;
+    }
+}
+
 void Game::pursue() {
     nearestCop = 1000;
     bool grabbed = officers();
     if (!heat) return;
+    policeFire();
     float carDistance = 1000;
     for (int index = 0; index < (int)street.cars.size(); index++) {
         auto& c = street.cars[index];

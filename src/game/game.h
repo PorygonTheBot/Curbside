@@ -81,6 +81,10 @@ struct Game {
     bool footChase = false;
     bool officers();
     void pursue();
+    // Escalation (issue #9): patrol firearms, then a SWAT squad.
+    void policeFire();
+    void swatSquad();
+    void shot(V from, V to);
     void changeTravel(Travel style);
     void dismount(Travel travel);
     void enterNearest(bool motoOnly = false);

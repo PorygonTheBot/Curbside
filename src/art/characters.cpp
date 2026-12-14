@@ -319,6 +319,16 @@ void drawImpacts(const Pose& p, bool blood) {
                 }
             }
         }
+    // Tracers from officers' firearms, plus the muzzle flash that made them.
+    if (p.shots)
+        for (auto& s : *p.shots) {
+            float t = p.time - s.time;
+            if (t < 0 || t > .18f) continue;
+            float fade = smooth((.18f - t) * 9.f);
+            tube(s.from, mix(s.from, s.to, .55f), .011f, color(0xffd780) * fade, 4, SPARK);
+            tube(mix(s.from, s.to, .55f), s.to, .007f, color(0xffe8ad) * fade, 4, SPARK);
+            if (t < .07f) orb(s.from, V(.13f, .13f, .13f), color(0xfff1c2), 6, 4);
+        }
     auto& a = p.arcade;
     if (a.flash > 0 && a.spark && !a.hit) {
         float t = .14f - a.flash;
