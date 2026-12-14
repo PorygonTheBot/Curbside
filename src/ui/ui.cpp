@@ -425,6 +425,7 @@ void UI::play(const Game& g) {
         rect(x, 29, 6, 37, lemon, 1, 3);
         text("LAST WARNING", x + 123, 39, 17, lemon, heavy, .5f, 216);
     }
+    minimap(g);
     if (g.districtTime > 0 || midtown(p.p)) {
         float width = min(337.f, heavy.size(g.area, 18) + 43), y = g.heat ? 122 : g.warning() ? 82 : 34;
         rect(w - 39 - width, y, width, 39, ink, .88f, 6);
@@ -527,6 +528,46 @@ void UI::pause(const Game& g) {
     text("QUIT", cx + 272, y + 592, 15, milk, signage);
 }
 
+V UI::mapPoint(V world, V centre, float cx, float cy, float span, float heading, bool rotate) const {
+    V d = (world - centre).flat();
+    if (rotate) {
+        float c = cosf(heading), sn = sinf(heading);
+        float x = d.x * c - d.z * sn, z = d.x * sn + d.z * c;
+        d = {x, 0, z};
+    }
+    // World: +x east, -z north. Screen: +x right, +y down.
+    return {cx + d.x / span, cy + d.z / span, 0};
+}
+
+void UI::minimap(const Game& g) {
+    const Pose& p = g.pose;
+    float size = 196.f, x = w - 39 - size, y = g.heat ? 122 : g.warning() ? 82 : 34;
+    if (g.districtTime > 0 || midtown(p.p)) y += 48;
+    float cx = x + size * .5f, cy = y + size * .5f;
+    float span = 900.f;  // metres across the panel
+    rect(x - 3, y - 3, size + 6, size + 6, ink, .92f, 10);
+    rect(x, y, size, size, color(0x0d1420), .94f, 10);
+    // Roads (metro lanes) clipped to the panel.
+    for (auto& lane : ny.lanes) {
+        V a = mapPoint(lane.a, p.p, cx, cy, span, p.yaw, true);
+        V b = mapPoint(lane.b, p.p, cx, cy, span, p.yaw, true);
+        auto inside = [&](V q) { return q.x >= x && q.x <= x + size && q.y >= y && q.y <= y + size; };
+        if (!inside(a) && !inside(b)) continue;
+        line(a, b, 1.6f, steel, .8f);
+    }
+    // Travel stops as dots; nearest highlighted.
+    int near = closestStop(p.p);
+    for (int i = 0; i < stopCount; i++) {
+        V q = mapPoint(stops[i].pos, p.p, cx, cy, span, p.yaw, true);
+        if (q.x < x || q.x > x + size || q.y < y || q.y > y + size) continue;
+        circle(q, i == near ? 4.5f : 3.f, i == near ? lemon : mint, .9f, 10);
+    }
+    // Player arrow (heading-up).
+    V nose = {cx, cy - 9}, tailL = {cx - 6, cy + 7}, tailR = {cx + 6, cy + 7};
+    triangle(nose, tailL, tailR, lemon, 1);
+    text("N", cx, y + 6, 12, milk, signage, .5f);
+}
+
 void UI::stopsPanel(const Game& g) {
     float cx = w * .5f, y = h * .5f - 352, L = cx - 479;
     rect(0, 0, w, h, ink, .48f);
@@ -537,15 +578,46 @@ void UI::stopsPanel(const Game& g) {
     text("CURBSIDE   /   CITY DIRECTORY", L + 99, y + 34, 15, lemon, micro);
     text("PICK A SPOT", L + 36, y + 64, 40, milk, heavy);
     text("14 TO 59 ST    /    MANHATTAN    +    JERSEY", L + 914, y + 83, 14.5f, milk, micro, 1, 470);
+    {
+        // Full map: roads + stops + player; selected stop ringed.
+        float mx = L + 668, my = y + 118, mw = 252, mh = 495, span = 4200.f;
+        V centre = {640, 0, -1900};
+        // Use square-ish projection: metres per point same both axes via span/width on x, span on y scaled.
+        rect(mx - 3, my - 3, mw + 6, mh + 6, iron, .9f, 8);
+        rect(mx, my, mw, mh, color(0x0d1420), .95f, 8);
+        auto proj = [&](V wp) {
+            V d = (wp - centre).flat();
+            return V(mx + mw * .5f + d.x / span * mw, my + mh * .5f + d.z / span * mw, 0);
+        };
+        for (auto& lane : ny.lanes) {
+            V a = proj(lane.a), b = proj(lane.b);
+            bool ina = a.x >= mx && a.x <= mx + mw && a.y >= my && a.y <= my + mh;
+            bool inb = b.x >= mx && b.x <= mx + mw && b.y >= my && b.y <= my + mh;
+            if (!ina && !inb) continue;
+            line(a, b, 1.2f, steel, .75f);
+        }
+        for (int i = 0; i < stopCount; i++) {
+            V q = proj(stops[i].pos);
+            if (q.x < mx || q.x > mx + mw || q.y < my || q.y > my + mh) continue;
+            bool active = g.spot == i;
+            circle(q, active ? 6.f : 3.5f, active ? lemon : mint, active ? 1.f : .85f, 12);
+            if (active) circle(q, 10.f, lemon, .5f, 20);
+        }
+        V pq = proj(g.pose.p);
+        if (pq.x >= mx && pq.x <= mx + mw && pq.y >= my && pq.y <= my + mh)
+            triangle(pq + V(0, -6), pq + V(-4.5f, 5), pq + V(4.5f, 5), red, 1);
+        text("N", mx + mw * .5f, my + 8, 13, milk, signage, .5f);
+        text(stops[g.spot].title, mx + mw * .5f, my + mh + 10, 13, lemon, signage, .5f);
+    }
     for (int i = 0; i < stopCount; i++) {
         bool active = g.spot == i;
-        float x = L + 38 + i / (stopCount / 2) * 452.f, topRow = y + 131 + i % (stopCount / 2) * 49.8f;
-        rect(x - 5, topRow - 5, 426, 45, active ? lemon : iron, active ? 1 : .35f, 5);
+        float x = L + 38, topRow = y + 131 + i * 24.6f;
+        if (i >= 10) x = L + 350, topRow = y + 131 + (i - 10) * 24.6f;
+        rect(x - 5, topRow - 4, 290, 24, active ? lemon : iron, active ? 1 : .35f, 4);
         V tint = active ? ink : milk;
-        text(fmt("%02d", i + 1), x + 10, topRow + 9, 17, active ? ink : mint, signage);
-        text(stops[i].title, x + 56, topRow + 1, 16.5f, tint, heavy, 0, 332);
-        text(stops[i].road, x + 56, topRow + 22, 10.8f, active ? iron : steel, micro, 0, 334);
-        if (active) chevron(x + 403, topRow + 18, 17, 1, ink);
+        text(fmt("%02d", i + 1), x + 8, topRow + 2, 13, active ? ink : mint, signage);
+        text(stops[i].title, x + 44, topRow - 1, 13.5f, tint, heavy, 0, 238);
+        if (active) chevron(x + 268, topRow + 10, 13, 1, ink);
     }
     key("WASD", L + 36, y + 645, 30, milk);
     text("CHOOSE", L + 129, y + 654, 14, milk, signage);
