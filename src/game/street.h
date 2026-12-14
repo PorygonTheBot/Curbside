@@ -49,6 +49,9 @@ struct Street {
         }
     } vehicles, walkers;
     float hornDelay = 0;
+    // Night thinning (issue #7): 1 by day, ~0.45 deep night. Scales city
+    // streaming so streets quiet down after dark; cops/EMS unaffected.
+    float nightDensity = 1.f;
     // A collision is local, including which way traffic is moving. Opposite
     // lanes slow down to look. Drivers behind the impact brake and queue.
     void crash(V where, float speed);

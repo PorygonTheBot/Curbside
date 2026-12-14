@@ -346,6 +346,7 @@ void UI::play(const Game& g) {
     rect(27, 27, 6, 70, lemon, 1, 11);
     text("SCORE", 56, 38, 11, lemon, signage);
     text(fmt("%06d", g.score), 51, 59, 25, milk, heavy, 0, 175);
+    text(g.dayNight.label(), 51, 84, 13, g.dayNight.night > .35f ? blue : lemon, signage);
     check(200, 40, 3.6f, 8, iron);
     if (g.chainTime > 0) {
         rect(25, 102, 192, 34, ink, .92f, 5);

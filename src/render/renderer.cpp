@@ -163,6 +163,10 @@ void Renderer::render(Camera cam, const Pose& pose, int w, int h, float shift, f
     people.upload(true);
     for (auto* part : VehiclePart::batches) part->prepare();
     V center = pose.p;
+    // Time-of-day (issue #7): the shadow sun follows the clock; at night
+    // the moon takes over so shadows stay readable instead of vanishing.
+    V daySun = pose.sunDir;
+    sun = daySun.y > -.08f ? daySun : unit(V(daySun.x, -.08f - daySun.y * .3f, daySun.z));
     skyline.prepare(pose.p);
     localVP = ortho(menu ? 6.f : 33.f) * view(center + sun * 155, center);
     glEnable(GL_DEPTH_TEST);
@@ -200,6 +204,9 @@ void Renderer::render(Camera cam, const Pose& pose, int w, int h, float shift, f
         uniform("time", pose.time);
         uniform("shift", shift);
         uniform("sun", sun);
+        uniform("skyZenith", pose.skyZenith);
+        uniform("skyHorizon", pose.skyHorizon);
+        uniform("nightAmt", pose.nightAmt);
         uniform("ahead", f);
         uniform("side", r * (ar * tanf(cam.fov * .5f * deg)));
         uniform("up", u * tanf(cam.fov * .5f * deg));
@@ -210,6 +217,12 @@ void Renderer::render(Camera cam, const Pose& pose, int w, int h, float shift, f
         glUniform2f(loc("depthMap"), -proj.a[10], proj.a[14]);
         uniform("eye", eye);
         uniform("sun", sun);
+        uniform("sunTint", pose.sunTint);
+        uniform("sunAmt", pose.sunAmt);
+        uniform("ambientDay", pose.ambient);
+        uniform("nightAmt", pose.nightAmt);
+        uniform("fogTint", pose.fogTint);
+        uniform("fogDensity", pose.fogDensity);
         uniform("time", pose.time);
         uniform("lightVP", sunVP);
         uniform("motionVP", localVP);

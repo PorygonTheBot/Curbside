@@ -1991,6 +1991,10 @@ void Game::updateContact(const Input& in) {
 
 void Game::update(const Input& in) {
     if (directory(in)) return;
+    if (mode != PAUSED && mode != PLAYBACK) {
+        dayNight.advance(step);
+        street.nightDensity = mix(1.f, .45f, dayNight.night);
+    }
 
     if (mode == RIDE && in.tap[SKYLINE_KEY]) {
         mode = SKYLINE;
@@ -2008,6 +2012,10 @@ void Game::update(const Input& in) {
         skyAngle += step * (in.steer() ? in.steer() * .711f : .034f);
         skyHeight = limit(skyHeight + step * (int(in.up()) - int(in.down())) * 110.f, 88.f, 514.f);
         return;
+    }
+    if (in.tap[TIME_KEY]) {
+        dayNight.clockHours = fmodf(dayNight.clockHours + 1.f, 24.f);
+        say(fmt("TIME   /   %s", dayNight.label()), 1.4f);
     }
     if (in.tap[BLOOD_KEY]) {
         blood = !blood;
@@ -2246,7 +2254,21 @@ void Game::update(const Input& in) {
 
 Pose Game::displayPose() const {
     if (mode == PLAYBACK) return playback().get();
-    if (mode != GARAGE) return pose;
+    if (mode != GARAGE) {
+        Pose lit = pose;
+        dayNight.evaluate();
+        lit.clockHour = dayNight.clockHours;
+        lit.sunDir = dayNight.sunDir;
+        lit.sunTint = dayNight.sunColor;
+        lit.sunAmt = dayNight.sunAmt;
+        lit.skyZenith = dayNight.skyZenith;
+        lit.skyHorizon = dayNight.skyHorizon;
+        lit.fogTint = dayNight.fogColor;
+        lit.fogDensity = dayNight.fogDensity;
+        lit.ambient = dayNight.ambient;
+        lit.nightAmt = dayNight.night;
+        return lit;
+    }
     Pose p;
     p.p = {-6.36f, .017f, -7.8f};
     p.time = showcase;

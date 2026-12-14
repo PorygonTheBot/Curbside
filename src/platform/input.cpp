@@ -11,6 +11,8 @@ int lookup(KeySym k) {
         return ARCADE_KEY;
     case VK_F8:
         return BLOOD_KEY;
+    case VK_F7:
+        return TIME_KEY;
     case 'Y':
         return SKYLINE_KEY;
     case 'I':
@@ -104,6 +106,8 @@ int lookup(KeySym k) {
         return ARCADE_KEY;
     case 71:  // F8
         return BLOOD_KEY;
+    case 96:  // F7
+        return TIME_KEY;
     case 16:  // Y
         return SKYLINE_KEY;
     case 34:  // I
@@ -199,6 +203,8 @@ int lookup(KeySym k) {
         return ARCADE_KEY;
     case XK_F8:
         return BLOOD_KEY;
+    case XK_F7:
+        return TIME_KEY;
     case XK_y:
         return SKYLINE_KEY;
     case XK_i:

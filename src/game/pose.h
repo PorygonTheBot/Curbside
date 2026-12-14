@@ -48,4 +48,8 @@ struct Pose {
     float yaw = 0, time = 0, pitch = 0, lean = 0, spin = 0, flip = 0, bar = 0, wheel = 0, pedal = 0, steer = 0,
           tuck = 0, speed = 0;
     float grind = 0, wetness = 0, air = 0;
+    // Time-of-day lighting (issue #7), evaluated from Game::dayNight.
+    float clockHour = 8.f, sunAmt = 1.f, fogDensity = 1.f, ambient = 1.f, nightAmt = 0.f;
+    V sunDir = {-.57f, .91f, .46f}, sunTint = {1.f, .94f, .82f};
+    V skyZenith = {.244f, .593f, .875f}, skyHorizon = {.9f, .82f, .7f}, fogTint = {.772f, .784f, .842f};
 };
