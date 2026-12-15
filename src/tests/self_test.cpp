@@ -1742,6 +1742,21 @@ int checks() {
     // Subway + road rage (issue #5).
     {
         verify(!stations().empty(), "Subway stations are loaded from the survey entrances");
+        // Issue #29: survey stairs cluster into stations (no two within 30 m
+        // of each other), curated extras add named entrances in coverage gaps.
+        {
+            bool spaced = true;
+            for (size_t i = 0; i < stations().size() && spaced; i++)
+                for (size_t j = i + 1; j < stations().size(); j++)
+                    if (len((stations()[i].pos - stations()[j].pos).flat()) < 30.f) { spaced = false; break; }
+            verify(spaced, "No two subway stations within 30 m (clustered, deduped)");
+            verify(stations().size() >= 60 && stations().size() <= 160,
+                   "Subway stations clustered from the survey stairs");
+            int named = 0;
+            for (auto& s : stations())
+                if (!s.name.empty()) named++;
+            verify(named >= 4, "Curated named subway entrances added in coverage gaps");
+        }
         g.reset(true);
         k.clear();
         if (!stations().empty()) {
@@ -1767,6 +1782,29 @@ int checks() {
             advance(g, k, 1);
             float travelled = len((g.pose.p - stations()[dest].pos).flat());
             verify(g.mode == RIDE && travelled < 12.f, "Riding the subway travels between stations");
+            // Issue #29: walk the hall, step back out, and re-enter.
+            {
+                g.changeTravel(ON_FOOT);
+                g.pose.p = stations()[here].pos;
+                g.pose.p.y = floorLevel(g.pose.p);
+                k.clear();
+                k.tap[GRAB] = true;
+                advance(g, k, 1);
+                verify(g.mode == SUBWAY && g.displayPose().underground,
+                       "Re-entering the subway descends to the hall again");
+                V before = g.pose.p;
+                k.clear();
+                k.held[W] = true;
+                advance(g, k, 60);
+                k.held[W] = false;
+                verify(len((g.pose.p - before).flat()) > .5f && g.displayPose().underground,
+                       "Player can walk around the underground hall");
+                k.clear();
+                k.tap[ESCAPE] = true;
+                advance(g, k, 1);
+                verify(g.mode == RIDE && !g.displayPose().underground,
+                       "Exiting the subway returns to the street");
+            }
         }
         // Road rage: a hard hit on another car ejects its angry driver.
         g.reset(true);
