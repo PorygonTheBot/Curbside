@@ -1559,6 +1559,29 @@ int checks() {
         float siren = w.street.sirenLevel(w.pose.p, sirenHeard);
         verify(armed && w.heat >= 3 && vans >= 2, "A third strike calls in the SWAT vans");
         verify(vans >= 2 && armoured, "SWAT vans carry the black armoured livery flag");
+        // Stolen SWAT van (#31): the pose/avatar copy carries paint but no
+        // swat flag, so traffic() pins the reserved black paint on the
+        // record and car() decodes it back into the armoured livery. Steal
+        // one outright and confirm the identity survives entering it.
+        {
+            m.clear();
+            advance(w, m, 3);  // traffic() pins the livery on the next tick
+            bool livery = true;
+            for (auto& c : w.street.cars)
+                if (c.kind == VAN && c.chasing && c.swat) livery &= c.paint == kSwatPaint;
+            int vanId = -1;
+            for (int i = 0; i < (int)w.street.cars.size(); i++)
+                if (w.street.cars[i].swat) vanId = i;
+            Vehicle& van = w.street.cars[vanId];
+            van.chasing = false;
+            van.track = van.merge = -1;
+            w.pose.p = van.p;
+            w.pose.p.y = floorLevel(van.p);
+            w.enterNearest(false);
+            livery &= w.driving() && w.street.controlled == vanId &&
+                      w.pose.vehicleType == VAN && w.pose.paint == kSwatPaint && van.swat;
+            verify(livery, "SWAT vans wear the reserved black paint, even stolen");
+        }
         verify(sirenHeard && siren > .05f, "Chasing police vehicles sound their siren");
         // Ramming a cruiser is an immediate strike (#16).
         Game r;
@@ -1583,6 +1606,18 @@ int checks() {
                    "Ramming a police car adds one strike");
         } else
             verify(false, "Police strike checks need a drivable car");
+    }
+
+    // Braking squeal (#31): the gate is silent below the slide speed, ramps
+    // through the hard-braking band and is full only while actually sliding
+    // fast — the old always-on 5811 Hz tone is gone from the synth.
+    {
+        verify(brakeLevel(0.f) == 0.f && brakeLevel(-4.f) == 0.f && brakeLevel(3.f) == 0.f,
+               "Braking squeal is silent at low speed");
+        verify(brakeLevel(8.f) > .45f && brakeLevel(8.f) < .55f,
+               "Braking squeal ramps in through the braking band");
+        verify(brakeLevel(14.f) == 1.f && brakeLevel(-20.f) == 1.f,
+               "Braking squeal is full only at slide speed");
     }
 
     // Map (issue #2): projection sanity + directory navigation/travel.

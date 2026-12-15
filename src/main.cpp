@@ -166,9 +166,12 @@ int main(int argc, char** argv) {
         }
         audio.motor = display.travel == DRIVER ? .07f + abs(display.speed) / 35.f : 0;
         audio.rev = keys.up() ? 1.f : 0.f;
+        // Braking squeal (#31): gated to a real slide at speed via
+        // brakeLevel, so it eases in and fades before the stop instead of
+        // whining through the whole braking zone. Burnout keeps its level.
         audio.skidding = display.burnout                              ? .82f
-                         : display.travel == MOTO && display.braking     ? .46f * limit(abs(display.speed) / 15)
-                         : display.travel == DRIVER && display.braking ? limit(abs(display.speed) / 14.f)
+                         : display.travel == MOTO && display.braking     ? .46f * brakeLevel(display.speed)
+                         : display.travel == DRIVER && display.braking ? .85f * brakeLevel(display.speed)
                                                                        : 0.f;
         audio.volume = app.focused && interacted ? (game.mode == PAUSED     ? .23f
                                                     : game.mode == PLAYBACK ? .62f

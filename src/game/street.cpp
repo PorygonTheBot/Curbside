@@ -599,7 +599,7 @@ void Street::snapshot(Pose& p) const {
                            c.occupied(),
                            c.fallen});
         p.scene.back().swat = c.swat;
-        p.scene.back().paint = c.paint;
+        p.scene.back().paint = c.swat ? kSwatPaint : c.paint;
     }
     for (auto& w : people)
         if (w.mode != SEATED && len(w.p - p.p) < 58) {
@@ -1054,6 +1054,12 @@ void Street::anticipateTurns() {
 }
 
 void Street::traffic(const Pose& player) {
+    // SWAT identity (#31): keep the reserved black paint on every armoured
+    // van, including a stolen one the player is driving — the pose/avatar
+    // copy carries paint but no swat flag, and traffic() instances are never
+    // re-rolled, so this is the single place the livery is enforced.
+    for (auto& c : cars)
+        if (c.swat) c.paint = kSwatPaint;
     hornDelay = max(0.f, hornDelay - step);
     // Motorcycles left lying in the roadway jam the lane behind them because
     // traffic treats an unoccupied bike as a stopped obstacle. Once the

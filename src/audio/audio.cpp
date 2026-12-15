@@ -212,7 +212,23 @@ void Audio::synthesize(int16_t* pcm, int frames) {
                   voice.h3 * sinf(3 * motoPhase) + voice.h4 * sinf(4 * motoPhase) +
                   voice.rough * filtered);
         }
-        y += .048f * drift * (hiss + sinf(5811 * t));
+        // Braking squeal (#31): filtered noise band plus a soft tone that
+        // wanders in pitch and chops in and out, instead of a constant pure
+        // 5811 Hz screech. `drift` already carries the speed gate from
+        // main.cpp and the burnout level, so both mellow together.
+        if (drift > .001f) {
+            brakeBand += .16f * (hiss - brakeBand);               // ~1.5 kHz band
+            brakeTone += .0011f * (hiss - brakeTone);             // slow pitch wander
+            brakeChop = brakeChop * 1664525u + 1013904223u;
+            float chop = (brakeChop >> 28) < 9 ? 1.f : .28f;      // mostly on, catching air
+            brakeGate += .01f * (chop - brakeGate);                // smooth the chopping
+            float freq = 2400.f + 900.f * brakeTone - 500.f * drift;
+            brakePhase = fmodf(brakePhase + TAU * freq / 44100.f, TAU);
+            float squeal = brakeBand + .55f * sinf(brakePhase) + .2f * sinf(2 * brakePhase);
+            y += .030f * drift * brakeGate * squeal;
+        } else {
+            brakeGate *= .995f;
+        }
         {
             float target = siren.load();
             sirenGain += (target - sirenGain) * .004f;
