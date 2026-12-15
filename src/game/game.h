@@ -2,6 +2,7 @@
 
 // Core game state and per-tick update.
 
+#include <array>
 #include <deque>
 
 #include "core/math.h"
@@ -173,6 +174,11 @@ struct Game {
     std::deque<LanLine> lanFeed;
     int lanTravel = -1, lanVehicle = -1;  // last ride announced to the session
     bool lanDown = false;
+    // Shared rides (#28): the peer slot whose car/motorcycle we ride in
+    // (0 = none), which seat, and the last seat announced on EV_SEAT.
+    int rideDriver = 0, rideSeat = 0, lanSeat = 0;
+    // Per-slot seat occupancy mirrored from reliable EV_SEAT events.
+    std::array<int, 9> peerSeat{};  // slot -> driver slot (0 = not riding along)
     int aimedPeer = 0;  // remote player under the arcade reticle
     bool multiplayer(const Input& in);
     void lanStart(int choice);
@@ -182,6 +188,10 @@ struct Game {
     void lanEvent(const net::Event& e);
     void lanSay(const string& text, int slot);
     void appendRemotePlayers(Pose& out) const;
+    // Shared rides + player collision (#28).
+    bool rideAlong(const Input& in);
+    void leaveRide(bool announce = true);
+    void resolvePlayerPushout();
 
     void reset(bool fresh = false);
     void choose(int offset);

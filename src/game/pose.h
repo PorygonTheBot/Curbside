@@ -54,6 +54,11 @@ struct Pose {
     std::shared_ptr<const vector<Shot>> shots;
     Travel travel = BMX;
     int vehicleType = 0, paint = 0;
+    // LAN passenger (#28): nonzero driver slot when riding in another
+    // player's vehicle is impossible locally; for ghosts it means the
+    // local sim seated this rider in that driver's car/bike. seatKind:
+    // 1 = front car seat, 2 = motorcycle pillion.
+    int seatDriver = 0, seatKind = 0;
     Chassis chassis;
     CombatPose combat;
     Skeleton skeleton;

@@ -1880,6 +1880,11 @@ void Game::rideSubway(int station) {
 
 namespace {
 
+// (issue #28) capsule radius + local-frame seat offset, shared by the
+// pushout and shared-ride code below; pure helpers live in ragdoll.h.
+float playerRadiusFor(const net::Avatar& a) {
+    return a.travel == DRIVER ? 1.15f : a.travel == MOTO ? .5f : .45f;
+}
 const char* rideName(int travel) {
     switch (travel) {
     case BMX: return "ON THE BMX";
@@ -1929,6 +1934,18 @@ net::Avatar Game::avatar() const {
     static_assert(net::kMaxVehicle == CONVERTIBLE && net::kMaxTravel == MOTO, "keep net bounds in step with the enums");
     a.vehicleType = uint8_t(p.vehicleType < 0 || p.vehicleType > CONVERTIBLE ? 0 : p.vehicleType);
     a.paint = uint8_t(p.paint < 0 || p.paint > net::kMaxPaint ? 0 : p.paint);
+    // Shared ride (#28): seated in another player's vehicle. The local
+    // driver keeps seat 0; a passenger reports the driver's travel kind
+    // so peers draw the right seat (and skip their own vehicle copy).
+    // Locally we are drawn with the driver's vehicle (pose.travel stays
+    // ON_FOOT while riding along, and the driver ghost supplies the car
+    // on every peer) — but the wire travel must name the seat kind.
+    if (rideDriver) a.travel = uint8_t(rideSeat == 2 ? MOTO : DRIVER);
+    if (rideDriver) {
+        a.flags |= net::AV_PASSENGER;
+        a.seat = uint8_t(rideDriver);
+        a.vehicleType = uint8_t(p.vehicleType < 0 || p.vehicleType > CONVERTIBLE ? 0 : p.vehicleType);
+    }
     a.bike = uint8_t(bike < 0 || bike > 2 ? 0 : bike);
     if (mode == GARAGE || mode == MULTIPLAYER || mode == SUBWAY || p.underground) a.flags |= net::AV_HIDDEN;
     if (p.braking) a.flags |= net::AV_BRAKING;
@@ -1964,6 +1981,7 @@ void Game::pumpNetwork() {
         dayNight.clockHours = node.clockHour();
         dayNight.evaluate();
     }
+    if (!node.online() && rideDriver) { rideDriver = 0; rideSeat = 0; lanSeat = 0; peerSeat.fill(0); }
     net::Avatar spawn;
     if (node.takeSpawn(spawn)) spawnBeside(spawn);
     for (const auto& e : node.takeEvents()) lanEvent(e);
@@ -1981,6 +1999,18 @@ void Game::pumpNetwork() {
         }
         lanTravel = travel;
         lanVehicle = vehicle;
+    }
+    // Shared rides (#28): announce seat changes on the reliable channel
+    // so the host's relay ordering decides who sits where.
+    int seatNow = rideDriver ? rideDriver : 0;
+    if (seatNow != lanSeat) {
+        net::Event e;
+        e.kind = net::EV_SEAT;
+        e.value = seatNow;
+        e.extra = rideDriver ? rideSeat : 0;
+        e.at = pose.p;
+        node.send(e);
+        lanSeat = seatNow;
     }
     bool down = pose.skeleton != nullptr;
     if (down && !lanDown) {
@@ -2038,6 +2068,14 @@ void Game::lanEvent(const net::Event& e) {
     case net::EV_BAIL:
         lanSay(who + "   BAILED", e.origin);
         break;
+    case net::EV_SEAT: {
+        // Mirror seat occupancy (#28); value 0 = left the vehicle.
+        if (e.origin >= 1 && e.origin <= net::kMaxPlayers)
+            peerSeat[size_t(e.origin)] = e.value;
+        string seatName = e.extra == 2 ? "ON THE BACK" : "IN THE CAR";
+        lanSay(who + (e.value ? "   CLIMBED " + seatName : "   GOT OUT"), e.origin);
+        break;
+    }
     case net::EV_TRICK:
         lanSay(who + "   " + e.text + fmt("   +%d", e.value), e.origin);
         break;
@@ -2074,9 +2112,27 @@ void Game::appendRemotePlayers(Pose& out) const {
     const auto& node = net::lan.node;
     if (!node.online() || mode == PLAYBACK) return;
     float t = net::lan.now();
+    // First pass: sample every peer once so passengers can be seated
+    // from their driver's (interpolated) avatar even when packet order
+    // varies (#28).
+    net::Avatar bySlot[net::kMaxPlayers + 1];
+    bool hasSlot[net::kMaxPlayers + 1] = {};
+    for (int s = 1; s <= net::kMaxPlayers; s++)
+        hasSlot[s] = node.sample(s, t, bySlot[s]) && !(bySlot[s].flags & net::AV_HIDDEN);
     for (int slot = 1; slot <= net::kMaxPlayers; slot++) {
-        net::Avatar a;
-        if (!node.sample(slot, t, a) || (a.flags & net::AV_HIDDEN)) continue;
+        net::Avatar a = bySlot[slot];
+        if (!hasSlot[slot]) continue;
+        // A passenger is carried by the driver's transform: its own
+        // snapshot position is advisory, the seat offset is authoritative
+        // so driver and passenger can never drift apart on screen.
+        bool passenger = (a.flags & net::AV_PASSENGER) && a.seat >= 1 && a.seat <= net::kMaxPlayers;
+        const net::Avatar* drv = passenger && hasSlot[a.seat] ? &bySlot[a.seat] : nullptr;
+        if (passenger && drv && !(drv->flags & net::AV_RAGDOLL)) {
+            int kind = a.travel;
+            a.p = seatWorld(drv->p, drv->yaw, kind == MOTO, kind == MOTO ? 2 : 1);
+            a.yaw = drv->yaw;
+            a.speed = drv->speed;
+        }
         if (len(a.p - out.p) > 260.f) continue;
         Extra e;
         e.p = a.p;
@@ -2108,7 +2164,22 @@ void Game::appendRemotePlayers(Pose& out) const {
         g.grind = a.grind;
         g.pedal = a.pedal;
         g.wheel = a.wheel;
+        // A car passenger must not draw a second car: draw them seated
+        // (on-foot pose at the seat offset) inside the driver's vehicle.
+        // A pillion keeps the MOTO pose so they read as on the bike, but
+        // their legs settle behind the driver via pose.pitch offset.
         g.travel = Travel(a.travel);
+        if (passenger && drv && a.travel == DRIVER) {
+            g.travel = ON_FOOT;
+            g.pitch = 0;
+            g.speed = 0;      // parked legs: seated, not walking in place
+            g.p.y -= .38f;    // settle onto the seat cushion
+            g.seatDriver = a.seat;
+            g.seatKind = 1;
+        } else if (passenger && drv && a.travel == MOTO) {
+            g.seatDriver = a.seat;
+            g.seatKind = 2;
+        }
         g.vehicleType = a.vehicleType;
         g.paint = a.paint % max(1, paintChoices(a.vehicleType));
         g.braking = a.flags & net::AV_BRAKING;
@@ -2125,6 +2196,153 @@ void Game::appendRemotePlayers(Pose& out) const {
         e.helmet = slot;
         e.action = a.bike;
         out.scene.push_back(e);
+    }
+}
+
+// --- Shared rides + player collision (#28) ------------------------------
+// A passenger's local sim is frozen in place: pose.p/yaw are driven from
+// the driver's interpolated avatar each tick (the driver is the authority
+// for the vehicle, exactly like ghost vehicles). Boarding happens when
+// the local player reaches for a vehicle a remote player is driving:
+// GRAB/ENTER near that ghost (within 2.6 m) seats them. While moving,
+// GRAB/ENTER/FOOT keys (or a bail) drop them at the current position.
+
+bool Game::rideAlong(const Input& in) {
+    auto& node = net::lan.node;
+    if (!node.online() || mode != RIDE || pose.skeleton) return false;
+    float t = net::lan.now();
+    bool exitKey = in.tap[GRAB] || in.tap[ENTER] || in.tap[FOOT_KEY] || in.tap[BAIL];
+    if (rideDriver) {
+        net::Avatar drv;
+        bool ok = node.sample(rideDriver, t, drv) && !(drv.flags & net::AV_HIDDEN);
+        bool usable = ok && (drv.travel == DRIVER || drv.travel == MOTO) && !(drv.flags & net::AV_RAGDOLL);
+        if (!usable || exitKey) {
+            leaveRide();
+            return true;
+        }
+        bool moto = drv.travel == MOTO;
+        V seat = seatWorld(drv.p, drv.yaw, moto, rideSeat);
+        if (!moto) seat.y -= .38f;  // settle onto the seat cushion
+        // Blend toward the seat in one step: the snapshot stream is
+        // already interpolated, so snapping is smooth and drift-free.
+        pose.p = seat;
+        pose.yaw = drv.yaw;
+        pose.speed = drv.speed;
+        pose.vehicleType = drv.vehicleType;
+        pose.paint = drv.paint;
+        pose.lean = drv.lean;
+        pose.pitch = drv.pitch;
+        velocity = forward(drv.yaw) * drv.speed;
+        contact = PAVEMENT;
+        return true;
+    }
+    if (walking() && contact == PAVEMENT && (in.tap[GRAB] || in.tap[ENTER] || in.tap[MOTO_KEY])) {
+        int best = 0;
+        float bestD = 2.6f;
+        for (int slot = 1; slot <= net::kMaxPlayers; slot++) {
+            if (slot == node.slot()) continue;
+            net::Avatar a;
+            if (!node.sample(slot, t, a) || (a.flags & (net::AV_HIDDEN | net::AV_RAGDOLL))) continue;
+            bool isCar = a.travel == DRIVER, isMoto = a.travel == MOTO;
+            if (!isCar && !isMoto) continue;
+            // One passenger per seat (#28): front car seat / pillion.
+            if (peerSeat[size_t(slot)] == slot) continue;
+            bool taken = false;
+            for (int s = 1; s <= net::kMaxPlayers; s++)
+                if (s != node.slot() && peerSeat[size_t(s)] == slot) taken = true;
+            if (taken) continue;
+            float d = len((a.p - pose.p).flat());
+            // Prefer a peer vehicle over any parked local car in reach:
+            // the ghost car is what the player is aiming at.
+            if (d < bestD) { bestD = d; best = slot; }
+        }
+        if (best) {
+            net::Avatar drv;
+            if (node.sample(best, t, drv)) {
+                rideDriver = best;
+                rideSeat = drv.travel == MOTO ? 2 : 1;
+                peerSeat[size_t(node.slot())] = best;
+                pose.vehicleType = drv.vehicleType;
+                pose.paint = drv.paint;
+                say(drv.travel == MOTO ? "ON THE BACK   /   GRAB TO GET OUT" : "RIDING SHOTGUN   /   GRAB TO GET OUT", 2.2f);
+                audio.play(TICK);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Game::leaveRide(bool announce) {
+    if (!rideDriver) return;
+    // Drop at the current position (safe while moving): step out sideways
+    // if that spot is clear, otherwise stand where we are.
+    V f = forward(pose.yaw), r = rightOf(f);
+    V spot = pose.p;
+    for (V off : {r * 1.4f, -r * 1.4f, -f * 2.2f, f * 2.2f}) {
+        V trial = pose.p + off;
+        if (!hardObstacle(trial, .45f) && ground(trial) <= pose.p.y + .5f) { spot = trial; break; }
+    }
+    peerSeat[size_t(net::lan.node.slot())] = 0;
+    rideDriver = 0;
+    rideSeat = 0;
+    pose.p = spot.flat();
+    pose.p.y = ground(spot);
+    changeTravel(ON_FOOT);
+    velocity = f * min(3.f, abs(pose.speed) * .25f);
+    mercy = .35f;
+    if (announce) say("OUT   /   ON FOOT", 1.4f);
+}
+
+// Player-player pushout (#28): the local player is the only body we can
+// move, so resolve overlap by moving the local player (and, when driving,
+// nudging ghosts via the same circle test on their avatar position for
+// the *next* sample — cosmetic only). Cheap, stable, no-op offline.
+void Game::resolvePlayerPushout() {
+    const auto& node = net::lan.node;
+    if (!node.online() || mode != RIDE || pose.skeleton || rideDriver) return;
+    float t = net::lan.now();
+    Body2 me{pose.p, .45f, pose.yaw, pose.speed};
+    if (driving()) me.radius = 1.15f;
+    else if (motorcycling()) me.radius = .55f;
+    bool pushed = false;
+    for (int slot = 1; slot <= net::kMaxPlayers; slot++) {
+        if (slot == node.slot()) continue;
+        net::Avatar a;
+        if (!node.sample(slot, t, a) || (a.flags & net::AV_HIDDEN)) continue;
+        // Skip our own passenger's driver and anyone we are carrying.
+        if ((a.flags & net::AV_PASSENGER) && a.seat == node.slot()) continue;
+        Body2 other{a.p, playerRadiusFor(a), a.yaw, a.speed};
+        if (a.travel == DRIVER && !(a.flags & net::AV_RAGDOLL)) {
+            // Vehicle-aware: push the local player out of the ghost car's
+            // oriented box when on foot/bike; when themselves driving,
+            // fall back to the circle test (car-vs-car is handled by the
+            // ghost vehicle only visually — see limitations).
+            if (!driving()) {
+                float hl = 2.24f, hw = .94f;
+                if (a.vehicleType == VAN || a.vehicleType == TRUCK) { hl = 2.9f; hw = 1.16f; }
+                V corr = vehiclePushout(me.p, a.p, a.yaw, hl, hw, me.radius);
+                if (len(corr) > 0) {
+                    V trial = me.p + corr;
+                    if (!blocked(trial)) { me.p = trial; pushed = true; }
+                }
+                continue;
+            }
+        }
+        V before = me.p;
+        if (pushApart(me, other)) {
+            V trial = me.p;
+            trial.y = pose.p.y;
+            if (!blocked(trial)) pushed = true;
+            else me.p = before;
+        }
+    }
+    if (pushed) {
+        pose.p = me.p;
+        // Kill inward velocity into the ghost so we don't vibrate.
+        V f = forward(pose.yaw);
+        float closing = dot(velocity, f);
+        if (driving() && closing > 0) velocity -= f * closing * .5f;
     }
 }
 
@@ -2669,6 +2887,21 @@ void Game::updateContact(const Input& in) {
 
 void Game::update(const Input& in) {
     pumpNetwork();
+    // Shared rides (#28): a passenger's sim is frozen to the driver's
+    // avatar. Checked before gear-switching so GRAB exits instead of
+    // entering the driver's (non-local) car.
+    if (rideDriver && mode == RIDE) {
+        rideAlong(in);
+        // Keep the tape/audio bookkeeping the render path expects. Also
+        // ends the tick when we just got out, so the same GRAB tap can't
+        // immediately re-enter a car via switchGear below.
+        street.streamCity(pose.p);
+        street.snapshot(pose);
+        light(pose);
+        appendRemotePlayers(pose);
+        tape.sample(pose);
+        return;
+    }
     if (multiplayer(in)) return;
     if (subway(in)) return;
     if (directory(in)) return;
@@ -2808,7 +3041,15 @@ void Game::update(const Input& in) {
     if (!fight.down && !pose.skeleton) {
         if (in.tap[ARCADE_KEY])
             toggleArcade();
-        else
+        else if (rideAlong(in)) {
+            // Boarded a peer's vehicle this tick (#28): stay seated.
+            street.streamCity(pose.p);
+            street.snapshot(pose);
+            light(pose);
+            appendRemotePlayers(pose);
+            tape.sample(pose);
+            return;
+        } else
             switchGear(in);
     }
     if (in.tap[BAIL] && (pose.travel == BMX || onBoard() || motorcycling()))
@@ -2886,6 +3127,7 @@ void Game::update(const Input& in) {
         pose.tuck = mix(pose.tuck, tuck, follow(19, dt));
     }
     if (!pose.skeleton) collisions();
+    resolvePlayerPushout();  // LAN ghost bodies (#28); no-op offline
     updateArcade(in);
     if (motorcycling()) motorcycleTrick();
     if (dropped.active && dropped.age <= 5.2f) {

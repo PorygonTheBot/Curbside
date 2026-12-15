@@ -15,6 +15,7 @@
 #include "net/net.h"
 #include "net/node.h"
 #include "net/udp.h"
+#include "physics/ragdoll.h"
 #include "world/terrain.h"
 
 namespace {
@@ -177,6 +178,26 @@ void netChecks(const std::function<void(bool, const char*)>& verify) {
                    !decode(slotBytes.data(), slotBytes.size(), d) && !decode(clockBytes.data(), clockBytes.size(), d) &&
                    !decode(magic.data(), magic.size(), d) && !decode(version.data(), version.size(), d),
                "LAN decoder rejects NaN, bad ride, bad seat, bad clock, bad magic and other versions");
+        // Passenger seat validation (#28): seat without the flag, flag
+        // without a driver slot, and a seat on the wrong travel all fail.
+        Message seatBad = m;
+        seatBad.avatar.seat = 2;
+        auto seatNoFlag = encode(seatBad);
+        seatBad = m;
+        seatBad.avatar.flags |= AV_PASSENGER;
+        auto flagNoSeat = encode(seatBad);
+        seatBad = m;
+        seatBad.avatar.flags |= AV_PASSENGER;
+        seatBad.avatar.seat = 1;
+        seatBad.avatar.travel = BMX;
+        auto wrongTravel = encode(seatBad);
+        seatBad = m;
+        seatBad.avatar.flags |= AV_PASSENGER;
+        seatBad.avatar.seat = 9;
+        auto badDriver = encode(seatBad);
+        verify(!decode(seatNoFlag.data(), seatNoFlag.size(), d) && !decode(flagNoSeat.data(), flagNoSeat.size(), d) &&
+                   !decode(wrongTravel.data(), wrongTravel.size(), d) && !decode(badDriver.data(), badDriver.size(), d),
+               "LAN decoder rejects inconsistent passenger seat fields");
     }
     {
         // Golden bytes: every platform and compiler must put exactly these
@@ -197,12 +218,12 @@ void netChecks(const std::function<void(bool, const char*)>& verify) {
         m.avatar.flags = AV_BRAKING;
         m.avatar.paint = 3;
         const uint8_t golden[] = {
-            0x43, 0x42, 0x02, 0x01, 0x01, 0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x00, 0x58, 0x41, 0x03, 0x41,
+            0x43, 0x42, 0x03, 0x01, 0x01, 0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x00, 0x58, 0x41, 0x03, 0x41,
             0x6e, 0x61, 0x00, 0x00, 0xc0, 0xbf, 0x00, 0x00, 0x10, 0x40, 0x00, 0x00, 0x80, 0x44, 0x00, 0x00,
             0x00, 0x3f, 0x00, 0x00, 0x40, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x04, 0x07, 0x01, 0x02, 0x03};
+            0x00, 0x00, 0x04, 0x07, 0x01, 0x02, 0x03, 0x00};
         auto bytes = encode(m);
         verify(bytes == vector<uint8_t>(golden, golden + sizeof golden),
                "LAN wire format is byte-identical on every platform (golden packet)");
@@ -339,6 +360,45 @@ void netChecks(const std::function<void(bool, const char*)>& verify) {
         tp.push(2, moving(500, 0), .05f);
         tp.sample(.075f, out);
         verify(mid && stale && snap && out.p.x == 500, "LAN interpolation blends, drops stale snapshots, snaps resets");
+    }
+    {
+        // Player pushout + seat offsets (#28): pure helpers, no sim.
+        Body2 a{{0, 0, 0}, .45f, 0, 0}, b{{.4f, 0, 0}, .45f, 0, 0};
+        bool moved = pushApart(a, b);
+        bool resolved = moved && len((a.p - b.p).flat()) >= .9f - 1e-4f && a.p.y == 0;
+        Body2 far{{10, 0, 0}, .45f, 0, 0};
+        bool untouched = !pushApart(far, b) && far.p.x == 10;
+        Body2 same{{.4f, 0, 0}, .45f, .7f, 0};
+        pushApart(same, b);
+        bool coincident = len((same.p - b.p).flat()) >= .9f - 1e-4f;
+        Body2 high{{0, 5, 0}, .45f, 0, 0};
+        bool airOk = !pushApart(high, b);
+        // Vehicle box: point inside a car at origin facing -Z (yaw 0).
+        V corr = vehiclePushout({0, 0, 0}, {0, 0, 0}, 0, 2.24f, .94f, .45f);
+        bool boxOk = len(corr) > 1.3f && len(vehiclePushout({5, 0, 5}, {0, 0, 0}, 0, 2.24f, .94f, .45f)) == 0;
+        // Seat offsets in driver-local space (x fwd, z drive side; at
+        // yaw 0 forward is -Z world and right is +X): front passenger is
+        // to the driver's right, pillion is behind and raised.
+        V carSeat = seatWorld({0, 0, 0}, 0, false, 1);
+        V pilSeat = seatWorld({0, 0, 0}, 0, true, 2);
+        bool seats = near(carSeat.x, .62f, .01f) && near(pilSeat.z, .62f, .01f) && near(pilSeat.y, .18f, .01f);
+        verify(resolved && untouched && coincident && airOk && boxOk && seats,
+               "Player pushout resolves overlap, ignores range/air, and seats place passengers right");
+        // Seat fields round-trip on a passenger avatar (#28).
+        Message m;
+        m.type = MSG_STATE;
+        m.from = 2;
+        m.slot = 2;
+        m.clockHour = 10;
+        m.name = "PAX";
+        m.avatar = moving(1, 2, DRIVER);
+        m.avatar.flags = AV_PASSENGER;
+        m.avatar.seat = 1;
+        m.avatar.vehicleType = TAXI;
+        auto bytes = encode(m);
+        Message d;
+        bool ok = decode(bytes.data(), bytes.size(), d) && d.avatar.seat == 1 && (d.avatar.flags & AV_PASSENGER);
+        verify(ok, "Passenger avatar round-trips driver slot and AV_PASSENGER flag");
     }
 
     // ------------------------------------------------------- session logic

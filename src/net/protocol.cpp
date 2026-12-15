@@ -94,6 +94,7 @@ void putAvatar(Writer& w, const Avatar& a) {
     w.u8(a.bike);
     w.u8(a.flags);
     w.u8(a.paint);
+    w.u8(a.seat);
     if (a.flags & AV_RAGDOLL)
         for (V b : a.bones) {
             // Centimetre offsets from the avatar root: 96 bytes for a full body.
@@ -112,6 +113,7 @@ bool getAvatar(Reader& r, Avatar& a) {
     a.bike = r.u8();
     a.flags = r.u8();
     a.paint = r.u8();
+    a.seat = r.u8();
     if (a.flags & AV_RAGDOLL)
         for (V& b : a.bones) {
             float x = int16_t(r.u16()) * .01f, y = int16_t(r.u16()) * .01f, z = int16_t(r.u16()) * .01f;
@@ -121,6 +123,9 @@ bool getAvatar(Reader& r, Avatar& a) {
         a.bones = {};
     if (!r.ok || !inWorld(a.p)) return false;
     if (a.travel > kMaxTravel || a.vehicleType > kMaxVehicle || a.bike > 2 || a.paint > kMaxPaint) return false;
+    // Seat is a slot (1..8) and only meaningful with AV_PASSENGER set.
+    if (a.seat > kMaxPlayers || ((a.flags & AV_PASSENGER) == 0) != (a.seat == 0)) return false;
+    if ((a.flags & AV_PASSENGER) && (a.travel != 3 && a.travel != 4)) return false;  // DRIVER/MOTO only
     // Angles and rates are bounded by the simulation; reject garbage early.
     for (float* f : fields)
         if (abs(*f) > 1e5f) return false;
