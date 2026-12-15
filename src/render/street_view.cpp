@@ -3,6 +3,7 @@
 #include "art/bicycle.h"
 #include "art/characters.h"
 #include "art/motorcycle.h"
+#include "art/signal.h"
 #include "render/mesh.h"
 #include "render/palette.h"
 #include "vehicles/car_model.h"
@@ -42,6 +43,11 @@ void animateStreet(const Pose& pose, Camera cam, float aspect, float shift, V su
     };
     out = &people;
     float time = pose.time;
+    for (const auto& head : pose.signals) {
+        if (!visible(head.p, 2.8f)) continue;
+        bool alongZ = abs(head.f.z) > abs(head.f.x);
+        signalHead(head.p, head.f, alongZ ? head.ns : head.ew);
+    }
     for (const auto& e : pose.scene) {
         if (!e.skeleton && !e.wrecked && !visible(e.p, e.kind < 0 ? 2.5f : 5.2f)) continue;
         if (motorbike(e.kind)) {

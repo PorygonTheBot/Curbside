@@ -98,6 +98,14 @@ struct Vehicle {
     // left or fell. The traffic sweep tows it once it is clear of the player.
     float abandoned = 0;
     float planTime = 0, stuck = 0;
+    // Seconds spent effectively stationary; the gridlock watchdog uses
+    // it to relocate or despawn cars that are jammed solid.
+    float jamTime = 0;
+    V jamAnchor;
+    bool jamAnchored = false;
+    // Seconds held at a red light this approach; also tells the
+    // watchdog that a stationary car is waiting legally.
+    float redWait = 0;
     V waypoint;
     std::shared_ptr<LooseRide> spill;
     std::shared_ptr<const LoosePose> fallen;
