@@ -2178,7 +2178,12 @@ void Game::appendRemotePlayers(Pose& out) const {
         e.p = a.p;
         e.yaw = a.yaw;
         e.id = 70000 + slot;
-        if (a.travel == DRIVER && !(a.flags & net::AV_RAGDOLL)) {
+        // Issue #34: a passenger reports the driver's travel kind, so keying
+        // off travel alone drew their car again on the driver's screen
+        // (two cars). Passengers never spawn a vehicle extra; the driver's
+        // own car (or ghost) is the one vehicle, and they fall through to
+        // the seated-ghost path below.
+        if (!passenger && a.travel == DRIVER && !(a.flags & net::AV_RAGDOLL)) {
             e.kind = a.vehicleType;
             e.paint = a.paint % max(1, paintChoices(a.vehicleType));
             e.wheel = a.wheel;
@@ -2207,17 +2212,25 @@ void Game::appendRemotePlayers(Pose& out) const {
         g.wheel = a.wheel;
         // A car passenger must not draw a second car: draw them seated
         // (on-foot pose at the seat offset) inside the driver's vehicle.
-        // A pillion keeps the MOTO pose so they read as on the bike, but
-        // their legs settle behind the driver via pose.pitch offset.
+        // A pillion keeps the MOTO pose so they read as on the bike (the
+        // street-view ghost draw skips the duplicate motorcycle for them).
         g.travel = Travel(a.travel);
-        if (passenger && drv && a.travel == DRIVER) {
+        if (passenger && a.travel == DRIVER) {
+            // Seated in the driver's car: on-foot pose inside it. When the
+            // driver snapshot is missing (or we are the driver, so our own
+            // avatar is not in the peer sample) drv is null and a.p is the
+            // advisory position the passenger broadcast — already seated by
+            // their local ride-along sim — so no re-seating is needed.
             g.travel = ON_FOOT;
             g.pitch = 0;
             g.speed = 0;      // parked legs: seated, not walking in place
-            g.p.y -= .38f;    // settle onto the seat cushion
+            if (drv) g.p.y -= .38f;  // settle onto the seat cushion
             g.seatDriver = a.seat;
             g.seatKind = 1;
-        } else if (passenger && drv && a.travel == MOTO) {
+        } else if (passenger && a.travel == MOTO) {
+            // Pillion: keep the MOTO pose so they read as on the bike, but
+            // the ghost draw (street_view) suppresses the duplicate bike
+            // when seatKind says someone else's motorcycle carries them.
             g.seatDriver = a.seat;
             g.seatKind = 2;
         }

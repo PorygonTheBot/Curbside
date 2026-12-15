@@ -67,7 +67,14 @@ void animateStreet(const Pose& pose, Camera cam, float aspect, float shift, V su
             // LAN multiplayer (#6): another player, drawn exactly like the
             // local rider (tricks, bails and all) in their slot colour.
             riderTint(e.helmet);
-            drawBike(*e.ghost, int(e.action) % 3, false);
+            if (e.ghost->seatDriver && e.ghost->travel == MOTO) {
+                // Pillion on another player's motorcycle (#28/#34): draw only
+                // the rider in the driver's bike frame; the driver's own
+                // ghost/local bike is the one motorcycle on screen.
+                Frame ride(motorFrame(*e.ghost));
+                rider(*e.ghost, int(e.action) % 3);
+            } else
+                drawBike(*e.ghost, int(e.action) % 3, false);
             riderTint(0);
             continue;
         }
