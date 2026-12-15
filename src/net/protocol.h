@@ -19,7 +19,7 @@
 
 namespace net {
 
-inline constexpr uint8_t kProtocol = 2;
+inline constexpr uint8_t kProtocol = 3;  // v3 (#28): Avatar.seat + EV_SEAT
 inline constexpr int kPort = 47666;          // host game socket; also answers discovery
 inline constexpr int kMaxPlayers = 8;        // slot 1 is always the host
 inline constexpr float kStateHz = 20.f;      // unreliable snapshots per second
@@ -56,7 +56,8 @@ enum EventKind : uint8_t {
     EV_TRICK = 5,     // landed a line; value = points, text = trick name
     EV_SHOT = 6,      // fired; at = target point
     EV_HIT = 7,       // landed a hit on value = slot (0 = scenery/NPC)
-    EV_LAST = EV_HIT,
+    EV_SEAT = 8,      // took/left a passenger seat; value = 0 none, else driver slot; extra = seat
+    EV_LAST = EV_SEAT,
 };
 
 // Avatar flags.
@@ -66,7 +67,12 @@ enum : uint8_t {
     AV_BURNOUT = 4,
     AV_RAGDOLL = 8,    // bones[] carries the wipeout ragdoll
     AV_ARMED = 16,     // arcade pistol out
+    AV_PASSENGER = 32, // riding along: `seat` names the driver slot (issue #28)
 };
+
+// Passenger seats in another player's vehicle (issue #28). The driver slot
+// is carried in Avatar::seat; these name where in that vehicle they sit.
+enum Seat : uint8_t { SEAT_NONE = 0, SEAT_FRONT = 1, SEAT_PILLION = 2, SEAT_LAST = SEAT_PILLION };
 
 // Everything a peer needs to draw another player exactly as they draw
 // themselves: position, ride, and the trick/lean state that animates them.
@@ -79,6 +85,7 @@ struct Avatar {
     uint8_t bike = 0;         // BMX frame choice 0..2
     uint8_t flags = 0;
     uint8_t paint = 0;        // car paint variant
+    uint8_t seat = 0;         // AV_PASSENGER: driver slot carrying us; else 0
     std::array<V, kJoints> bones{};  // world-space ragdoll joints when AV_RAGDOLL
 };
 
