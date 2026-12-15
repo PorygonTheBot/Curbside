@@ -59,6 +59,13 @@ struct Circuit {
 
 struct LooseRide;
 
+// Reserved VAN paint index for the armoured SWAT livery (#31). Past the three
+// courier paints (0..2) and under the net protocol's paint cap of 7, so it
+// survives the pose/avatar copy that carries no swat flag: car() reads it as
+// "black, armoured, bulked" even on the player, whose draw path passes
+// swat=false. Ordinary vans never draw it (paintChoices(VAN) == 3).
+inline constexpr int kSwatPaint = 3;
+
 struct Vehicle {
     V hazard;
     float caution = 0, stopLight = 0;

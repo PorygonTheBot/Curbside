@@ -14,6 +14,12 @@
 // freewheeling over the ramps while motorPitch supplies the engine note.
 int motorGear(float speed);
 
+// Braking-squeal gate (#31): 0 below `low`, ramps to 1 at `high`, so the
+// squeal eases in while sliding at speed instead of blasting the whole stop.
+inline float brakeLevel(float speed, float low = 5.f, float high = 11.f) {
+    return limit((abs(speed) - low) / max(.001f, high - low));
+}
+
 // Per-body engine voice (#18): firing-rate base/span and harmonic mix. A taxi
 // inline-four, a lumpy V8, a diesel van and a screaming sport bike should not
 // share one oscillator.
@@ -118,6 +124,10 @@ struct Audio {
     float clutch = 0, motoPhase = 0;
     float piston = 0, enginePitch = 0;
     float filtered = 0, gain = 0, rolling = 0, pulse = 0;
+    // Braking squeal (#31): band-shaped noise around a slowly wandering,
+    // intermittently gated tone instead of the old fixed 5811 Hz screech.
+    float brakeBand = 0, brakeTone = 0, brakePhase = 0, brakeGate = 0;
+    unsigned brakeChop = 0x2545F491u;
     static constexpr float bass[] = {73.416f, 73.416f, 82.4f, 98, 65.41f, 65.41f, 55, 65.41f};
     static constexpr float riff[] = {293.66f, 0,       349.23f, 440, 523.25f, 440,     0,       392,
                                      329.63f, 293.66f, 261.63f, 0,   220,     261.63f, 329.63f, 0};

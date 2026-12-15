@@ -1,5 +1,7 @@
 #include "vehicles/car_model.h"
 
+#include "game/records.h"  // kSwatPaint (#31)
+
 #include <memory>
 
 #include "render/palette.h"
@@ -117,6 +119,11 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bo
                     label("NYC  EMS", {-.38f, -.08f, .025f}, .9f, .1f, ink, DECAL, heavy);
                     label("EMERGENCY MEDICAL SERVICE", {0, -.44f, .025f}, 1.7f, .07f, milk);
                 }
+            } else if (swat) {
+                // Armoured van: plain black flanks with SWAT lettering, never
+                // the courier livery (#31).
+                box({}, {2.026f, .626f, .019f}, color(0x0c0e12));
+                if (detail) label("SWAT", {0, .02f, .025f}, 1.2f, .3f, milk, DECAL, heavy);
             } else {
                 box({}, {2.026f, .626f, .019f}, color(0xb33424));
                 if (detail) {
@@ -244,6 +251,7 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bo
                 label(cop     ? "POLICE"
                       : sport ? "R E D L I N E"
                       : medic ? "AMBULANCE"
+                      : swat  ? "SWAT"
                       : van   ? "EXPRESS"
                               : models[kind],
                       {0, cop ? .728f : .657f, .068f}, .726f, cop ? .094f : .061f, cop ? ink : milk, DECAL, heavy);
@@ -355,7 +363,13 @@ void makeShell(int kind, bool detail, bool brakes, bool flashing, int strobe, bo
         // black, with a red/blue bar on the roof and white door stripe.
         box({0, (roof + .04f) * .5f + .21f, 0}, {2.43f, .78f, 1.39f}, color(0x12141a), ENAMEL);
         box({0, .9f, 0}, {4.5f, .07f, 1.42f}, color(0x272b33), STEEL);
-        for (int side : {-1, 1}) box({0, .63f, 1.402f * side}, {3.4f, .17f, .012f}, white, ENAMEL);
+        for (int side : {-1, 1}) {
+            box({0, .63f, 1.402f * side}, {3.4f, .17f, .012f}, white, ENAMEL);
+            if (detail) {
+                Frame tag(at({-.2f, .63f, 1.412f * side}) * ry(side > 0 ? 0 : PI));
+                label("SWAT", {}, .9f, .13f, ink, DECAL, heavy);
+            }
+        }
         box({s.frontGlass - .1f, roof + .23f, 0}, {.38f, .11f, 1.5f}, ink);
         for (int i : {-1, 1}) {
             bool lit = flashing && strobe == i;
@@ -537,15 +551,19 @@ void car(V p, V dir, int kind, const Chassis& rig, float time, bool chase, bool 
     {
         Frame suspension(at(Y * rig.rise) * rz(rig.pitch) * rx(rig.roll));
         // The armoured SWAT van is the same van shell, stretched a little and
-        // painted black with a light bar (#16).
+        // painted black with a light bar (#16). The reserved paint index
+        // (#31, see kSwatPaint) selects it too, so a stolen SWAT van driven
+        // by the player — whose draw path passes swat=false — stays black,
+        // armoured and bulked instead of reverting to a panel van.
+        bool armoured = swat || (kind == VAN && paint == kSwatPaint);
         int variants = paintChoices(kind);
         int variant = paint < 0 ? 0 : paint >= variants ? variants - 1 : paint;
-        auto& shell = swat ? swatShells[detail][braking][lamp + 1]
-                           : shells[shellIndex(kind)][variant][detail][braking][lamp + 1];
-        float bulkScale = swat ? 1.1f : kind == TRUCK ? 1.18f : 1.f;
+        auto& shell = armoured ? swatShells[detail][braking][lamp + 1]
+                               : shells[shellIndex(kind)][variant][detail][braking][lamp + 1];
+        float bulkScale = armoured ? 1.1f : kind == TRUCK ? 1.18f : 1.f;
         Frame bulk(bulkScale != 1.f ? Basis{{}, X * bulkScale, Y * bulkScale, Z * bulkScale} : Basis{});
         instance(
-            shell, [&] { makeShell(kind, detail, braking, chase || swat, lamp, swat, variant); }, &rig);
+            shell, [&] { makeShell(kind, detail, braking, chase || armoured, lamp, armoured, variant); }, &rig);
         if (kind == PATROL && abs(door) > .001f) {
             float side = sign(door);
             // Cover the fixed panel with the shadow of the cabin and swing a
