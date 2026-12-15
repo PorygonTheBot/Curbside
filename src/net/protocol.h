@@ -19,10 +19,11 @@
 
 namespace net {
 
-inline constexpr uint8_t kProtocol = 3;  // v3 (#28): Avatar.seat + EV_SEAT
+inline constexpr uint8_t kProtocol = 4;  // v4: MSG_NPC shared host-authoritative world
 inline constexpr int kPort = 47666;          // host game socket; also answers discovery
 inline constexpr int kMaxPlayers = 8;        // slot 1 is always the host
 inline constexpr float kStateHz = 20.f;      // unreliable snapshots per second
+inline constexpr float kNpcHz = 10.f;        // host-authoritative NPC snapshots per second
 inline constexpr float kPeerTimeout = 8.f;   // host drops a silent client
 inline constexpr float kHostTimeout = 10.f;  // client gives up on a silent host
 inline constexpr float kResendEvery = .25f;  // reliable channel retry interval
@@ -43,6 +44,7 @@ enum MsgType : uint8_t {
     MSG_BYE = 7,       // clean leave (host bye ends the session)
     MSG_DISCOVER = 8,  // client broadcast: any hosts out there?
     MSG_BEACON = 9,    // host reply to DISCOVER
+    MSG_NPC = 10,      // host -> clients: chunk of the shared NPC world
 };
 
 enum RejectReason : uint8_t { REJECT_FULL = 1, REJECT_VERSION = 2 };
@@ -73,6 +75,34 @@ enum : uint8_t {
 // Passenger seats in another player's vehicle (issue #28). The driver slot
 // is carried in Avatar::seat; these name where in that vehicle they sit.
 enum Seat : uint8_t { SEAT_NONE = 0, SEAT_FRONT = 1, SEAT_PILLION = 2, SEAT_LAST = SEAT_PILLION };
+
+// One replicated NPC entity in a MSG_NPC snapshot. Cars carry the host's
+// street index as `id` (the pools recycle by index and never erase, so
+// indices are stable identities); pedestrians carry index+1, matching the
+// Civilian.id convention. `kind` is the Body enum for cars and -1/-2/-3
+// for a pedestrian / officer / thug (see NpcKind). All angle/rate fields
+// are bounded by the decoder (see protocol.cpp).
+enum NpcKind : int8_t { NPC_PED = -1, NPC_OFFICER = -2, NPC_THUG = -3 };
+
+enum : uint8_t {
+    NPC_BRAKING = 1,    // brake/stop light is on: action -1
+    NPC_SIREN = 2,      // chasing (or active EMS): action 2 (lights)
+    NPC_SWAT = 4,       // armoured van livery
+    NPC_OCCUPIED = 8,   // a driver is inside (draws the seated driver)
+    NPC_HIDDEN = 16,    // slot parked/empty: keep the pool slot, don't draw it
+    NPC_FALLEN = 32,    // pedestrian down: pose him prone (no ragdoll bones)
+};
+
+struct Npc {
+    uint16_t id = 0;        // car: street index; ped: Civilian index + 1
+    int8_t kind = 0;        // Body 0..13 for cars; NPC_PED/OFFICER/THUG for people
+    uint8_t paint = 0;      // car paint variant (SWAT vans: kSwatPaint)
+    uint8_t flags = 0;      // NPC_* bits above
+    V p;
+    float yaw = 0, speed = 0;   // cars: yaw/speed; peds: yaw/phase below
+    float wheel = 0;        // car wheel spin (peds: run amount)
+    float action = 0;       // car door 0..1 (peds: unused, 0)
+};
 
 // Everything a peer needs to draw another player exactly as they draw
 // themselves: position, ride, and the trick/lean state that animates them.
@@ -110,6 +140,16 @@ struct Message {
     string name;           // HELLO / WELCOME (host name) / BEACON / STATE
     Avatar avatar;         // STATE, WELCOME (spawn = host avatar)
     Event event;           // EVENT
+    // NPC snapshot (MSG_NPC, host -> clients only): one generation is cut
+    // into chunks of at most kNpcChunk entities so each datagram stays
+    // small; `seq` is the generation, `chunk`/`chunks` locate this piece.
+    // A client applies a generation only once every chunk has arrived;
+    // until then it keeps blending the world it already has. The host
+    // cuts a fresh generation every tick some client is seated, so a
+    // late joiner receives the current world within one interval.
+    static constexpr int kNpcChunk = 24;
+    uint8_t chunk = 0, chunks = 1;  // NPC: this chunk index / total chunks
+    vector<Npc> npcs;               // NPC
 };
 
 vector<uint8_t> encode(const Message& m);

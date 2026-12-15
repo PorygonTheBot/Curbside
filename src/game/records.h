@@ -81,6 +81,14 @@ struct Vehicle {
     // car will not accelerate. Motorcycles keep their spill model instead.
     float vehicleDamage = 0;
     int officer = -1;
+    // Replicated-world park slot (protocol v4): on a multiplayer client
+    // this pool slot holds no host entity, so traffic never steers it,
+    // snapshot() never draws it and walkway() ignores it as an obstacle.
+    bool hidden = false;
+    // Replicated-world bookkeeping (protocol v4): the host said a driver
+    // is inside, but this slot has no track/chase of its own to make
+    // occupied() true. snapshot() draws the seated driver from this.
+    bool occupiedHidden = false;
     // Armoured SWAT van: a black VAN with a light bar, siren and officers.
     bool swat = false;
     // Ambulance unit that owns this vehicle, or -1 for ordinary traffic.

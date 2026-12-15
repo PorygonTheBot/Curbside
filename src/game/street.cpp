@@ -13,6 +13,138 @@
 #include "world/layout.h"
 #include "world/terrain.h"
 
+// ------------------------------------------------------------ replication
+// Shared host-authoritative world (protocol v4): the host's street is
+// the one world every player sees. gatherNpcs turns the pools into wire
+// records (host pool indices: cars as-is, pedestrians as index+1 to
+// match Civilian.id); applyReplicated writes a client's sampled
+// generation back into the same indices so rendering, collision,
+// enter-stealing and the rest of the single-player code paths work
+// unchanged — only the source of truth moves.
+
+void Street::gatherNpcs(vector<net::Npc>& out) const {
+    out.clear();
+    out.reserve(cars.size() + people.size());
+    for (int i = 0; i < (int)cars.size(); i++) {
+        const auto& c = cars[i];
+        if (c.hidden) continue;
+        // The host's own driven car is drawn from the host's Avatar on
+        // clients (exactly like a ghost vehicle); never duplicate it as
+        // an NPC. The slot is simply absent from the generation, so
+        // clients park it. Ambalances away at hospital (medic >= 0 with
+        // nobody driving) are skipped the same way.
+        if (i == controlled || (c.medic >= 0 && !c.driven)) continue;
+        // Retired stream slots sit at a stale position with nobody
+        // driving them; sending them would freeze a ghost car mid-road
+        // on clients. Parked cars (track < 0) are real street furniture
+        // and always ride along.
+        if (!c.driven && c.chasing && !c.stolen && c.medic < 0 && c.officer < 0) continue;
+        net::Npc n;
+        n.id = uint16_t(i);
+        n.kind = int8_t(std::clamp(c.kind, 0, 13));
+        n.paint = uint8_t(std::clamp(c.paint, 0, 7));
+        n.flags = (c.brake > 0 || c.stopLight > 0 ? net::NPC_BRAKING : 0) |
+                  (c.chasing || (c.medic >= 0 && c.medic < Ems::units && ems.active(c.medic)) ? net::NPC_SIREN : 0) |
+                  (c.swat ? net::NPC_SWAT : 0) | (c.occupied() ? net::NPC_OCCUPIED : 0);
+        n.p = c.p;
+        n.yaw = c.yaw;
+        n.speed = c.speed;
+        n.wheel = c.wheel;
+        n.action = limit(c.door, 0.f, 1.f);
+        out.push_back(n);
+    }
+    for (int i = 0; i < (int)people.size(); i++) {
+        const auto& w = people[i];
+        if (w.mode == SEATED) continue;  // aboard an ambulance or in a cruiser: drawn via the car
+        net::Npc n;
+        n.id = uint16_t(i + 1);
+        n.kind = w.thug ? net::NPC_THUG : w.patrol >= 0 ? net::NPC_OFFICER : net::NPC_PED;
+        n.flags = w.fall > 0 ? net::NPC_FALLEN : 0;
+        n.p = w.p;
+        n.yaw = w.yaw;
+        n.speed = w.phase;      // walk cycle rides in `speed` for people
+        n.wheel = w.running;    // run amount 0..1
+        out.push_back(n);
+    }
+}
+
+void Street::applyReplicated(const std::map<uint16_t, net::Npc>& sampled, float) {
+    // Cars: overwrite every slot the host sent, park the rest. The
+    // client's own car (controlled) is never touched: it is the local
+    // player's ride, and the host replicates it back as an avatar.
+    for (int i = 0; i < (int)cars.size(); i++) {
+        if (i == controlled) continue;
+        auto& c = cars[size_t(i)];
+        auto it = sampled.find(uint16_t(i));
+        if (it == sampled.end()) {
+            c.hidden = true;
+            continue;
+        }
+        const net::Npc& n = it->second;
+        if (n.kind < 0) {  // id collision with a pedestrian record: not a car
+            c.hidden = true;
+            continue;
+        }
+        bool recycled = c.hidden || c.kind != n.kind;
+        c = Vehicle{};
+        c.hidden = false;
+        c.kind = n.kind;
+        c.paint = n.paint;
+        c.p = n.p;
+        c.yaw = n.yaw;
+        c.speed = n.speed;
+        c.wheel = n.wheel;
+        c.door = n.action;
+        c.brake = n.flags & net::NPC_BRAKING ? .65f : 0.f;
+        c.chasing = n.flags & net::NPC_SIREN;
+        c.swat = n.flags & net::NPC_SWAT;
+        c.occupiedHidden = n.flags & net::NPC_OCCUPIED;
+        c.driven = c.occupiedHidden || n.kind == AMBULANCE;
+        (void)recycled;
+    }
+    // People: same deal, officers included. An officer's patrol slot
+    // belongs to the host's cruiser index; if that cruiser is a parked
+    // slot on this client the link is simply dropped (the officer is
+    // drawn from snapshot() by kind, not by link).
+    for (int i = 0; i < (int)people.size(); i++) {
+        auto& w = people[size_t(i)];
+        auto it = sampled.find(uint16_t(i + 1));
+        if (it == sampled.end()) {
+            w.hidden = true;
+            continue;
+        }
+        const net::Npc& n = it->second;
+        if (n.kind >= 0) {  // a car record under a ped id
+            w.hidden = true;
+            continue;
+        }
+        bool wasFallen = w.fall > 0;
+        bool fresh = w.hidden || w.mode == SEATED;
+        w = Civilian{};
+        w.hidden = false;
+        w.id = i + 1;
+        w.p = n.p;
+        w.yaw = n.yaw;
+        w.phase = n.speed;
+        w.running = limit(n.wheel, 0.f, 1.f);
+        w.thug = n.kind == net::NPC_THUG;
+        w.patrol = n.kind == net::NPC_OFFICER ? 0 : -1;  // -1 would draw a civilian
+        w.combat.stride = 1;
+        if (n.flags & net::NPC_FALLEN) {
+            // Down on the host: pose prone from the walk cycle so the
+            // body reads as fallen until it gets up. The real ragdoll
+            // bones stay on the host (see report: known limitation).
+            Bones rest = pedestrianBones(w.id, w.phase, w.combat, w.running, w.patrol >= 0);
+            w.rag.launch(placed(rest, humanFrame(w.p, w.yaw, w.combat)), V{}, V{});
+            w.fall = 2.52f;
+        }
+        (void)wasFallen;
+        (void)fresh;
+    }
+    vehicles.index(cars);
+    walkers.index(people);
+}
+
 void Street::crash(V where, float speed) {
     if (speed < 3.1f) return;
     float severity = limit((speed - 3.f) / 18.f), reach = 11.f + severity * 15.f;
@@ -85,6 +217,7 @@ bool Street::walkway(V p) const {
     bool clear = true;
     vehicles.around(p, 3.3f, [&](int i) {
         auto& c = cars[i];
+        if (c.hidden) return;  // replicated-world park slot (protocol v4)
         V d = p - c.p;
         if (dot(d, d) > 9.2f) return;
         V f = c.facingDir();
@@ -583,7 +716,7 @@ void Street::snapshot(Pose& p) const {
     p.scene.clear();
     for (int i = 0; i < (int)cars.size(); i++) {
         auto& c = cars[i];
-        if (controlled == i || len(c.p - p.p) > 157) continue;
+        if (c.hidden || controlled == i || len(c.p - p.p) > 157) continue;
         p.scene.push_back({c.p,
                            c.yaw,
                            c.wheel,
@@ -598,13 +731,13 @@ void Street::snapshot(Pose& p) const {
                            {},
                            c.door,
                            0,
-                           c.occupied(),
+                           c.occupied() || c.occupiedHidden,
                            c.fallen});
         p.scene.back().swat = c.swat;
         p.scene.back().paint = c.swat ? kSwatPaint : c.paint;
     }
     for (auto& w : people)
-        if (w.mode != SEATED && len(w.p - p.p) < 58) {
+        if (!w.hidden && w.mode != SEATED && len(w.p - p.p) < 58) {
             p.scene.push_back({w.p,
                                w.yaw,
                                w.phase,

@@ -3,11 +3,13 @@
 // Street simulation: traffic, pedestrians and police.
 
 #include <array>
+#include <map>
 
 #include "core/math.h"
 #include "game/pose.h"
 #include "game/records.h"
 #include "game/traffic.h"
+#include "net/protocol.h"
 #include "vehicles/softbody.h"
 #include "world/metro.h"
 
@@ -129,6 +131,14 @@ struct Street {
         return c.p + f * .098f + rightOf(f) * (c.doorSide * (motorbike(c.kind) ? 1.12f : 1.68f));
     }
     bool dispatchOnFoot(int carIndex, V target);
+    // Shared host-authoritative world (protocol v4). gatherNpcs serialises
+    // this street for clients; applyReplicated overwrites the client pool
+    // slots with the newest blended generation (the controlled vehicle
+    // and officer slots are left entirely alone) and parks every slot the
+    // host did not send. No-op while worldHeld is false (single player,
+    // host, or a client that has never received a generation).
+    void gatherNpcs(vector<net::Npc>& out) const;
+    void applyReplicated(const std::map<uint16_t, net::Npc>& sampled, float now);
     void snapshot(Pose& p) const;
     int nearest(V p, bool motoOnly = false) const;
     void driverOut(int car);

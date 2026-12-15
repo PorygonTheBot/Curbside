@@ -1832,7 +1832,7 @@ void Game::relocate(int id, bool newSession) {
     camera = 0;
     area = stops[id].title;
     districtTime = 4;
-    if (midtown(at) || id == stopCount - 1) {
+    if ((midtown(at) || id == stopCount - 1) && !replicatedWorld()) {
         V f = forward(pose.yaw);
         for (V offset : {V(2.69f, 0, -2.1f), V(-2.66f, 0, -2.1f), V(2.66f, 0, .05f), V(-2.45f, 0, .13f)}) {
             V p = pose.p + rightOf(f) * offset.x - f * offset.z;
@@ -1841,7 +1841,7 @@ void Game::relocate(int id, bool newSession) {
             street.parked(p, f, id % 4 == 2 ? CRUISER : SPORTBIKE);
             break;
         }
-        street.streamCity(pose.p);
+        if (!replicatedWorld()) street.streamCity(pose.p);  // v4: host streams the city
     }
     street.snapshot(pose);
     tape.lead.clear();
@@ -1872,7 +1872,7 @@ void Game::rideSubway(int station) {
     pose.p.y = floorLevel(pose.p);
     pose.yaw = cameraYaw = list[station].yaw;
     velocity = {};
-    street.streamCity(pose.p);
+    if (!replicatedWorld()) street.streamCity(pose.p);  // host streams the city on clients (v4)
     street.snapshot(pose);
     tape.lead.clear();
     tape.sample(pose);
@@ -1974,12 +1974,37 @@ void Game::lanSay(const string& text, int slot) {
     while (lanFeed.size() > 5) lanFeed.pop_front();
 }
 
+bool Game::replicatedWorld() const {
+    // True on a seated client once the host's world has started arriving
+    // (first complete generation). Before that the local street still
+    // shows, so the join never flashes an empty city.
+    return net::lan.node.followsHostWorld() && net::lan.node.npcGeneration() > 0;
+}
+
+void Game::pumpNpcWorld() {
+    auto& node = net::lan.node;
+    if (node.role() == net::Node::HOST) {
+        // Hand this tick's street to the session (protocol v4): the host
+        // simulates, clients render. vector<Npc> is rebuilt every frame;
+        // Node copies what it sends and keeps nothing between calls.
+        vector<net::Npc> world;
+        street.gatherNpcs(world);
+        node.setNpcs(world);
+    } else if (replicatedWorld()) {
+        // Sample every entity the host sent this generation. Applying is
+        // a straight pool overwrite; the controlled car is skipped
+        // inside, so the local ride (and its avatar) is never disturbed.
+        street.applyReplicated(node.npcs(), net::lan.now());
+    }
+}
+
 void Game::pumpNetwork() {
     auto& lan = net::lan;
     for (auto& line : lanFeed) line.age += step;
     while (!lanFeed.empty() && lanFeed.front().age > 6.f) lanFeed.pop_front();
     lan.browse(mode == MULTIPLAYER);
     lan.update(avatar(), dayNight.clockHours);
+    pumpNpcWorld();
     auto& node = lan.node;
     string why;
     if (node.takeEnded(why)) {
@@ -1987,6 +2012,10 @@ void Game::pumpNetwork() {
         lanFeed.clear();
     }
     if (!node.online()) return;
+    // Shared world (v4): when the session ends the client is single
+    // player again; clear the park flags so its street wakes up clean.
+    if (!node.online() && !street.cars.empty() && street.cars[0].hidden)
+        for (auto& c : street.cars) c.hidden = false;
     // The host owns the session clock: joiners see the same time of day.
     if (node.followsHostClock()) {
         dayNight.clockHours = node.clockHour();
@@ -2051,7 +2080,7 @@ void Game::spawnBeside(const net::Avatar& host) {
     idleOrbit = 0;
     area = district();
     districtTime = 4;
-    if (midtown(at)) street.streamCity(pose.p);
+    if (midtown(at) && !replicatedWorld()) street.streamCity(pose.p);
     street.snapshot(pose);
     tape.lead.clear();
     tape.sample(pose);
@@ -2494,7 +2523,7 @@ bool Game::subway(const Input& in) {
             pose.p.y = floorLevel(pose.p);
             pose.yaw = cameraYaw = list[subwayStation].yaw;
             velocity = {};
-            street.streamCity(pose.p);
+            if (!replicatedWorld()) street.streamCity(pose.p);  // host streams the city on clients (v4)
             street.snapshot(pose);
             tape.lead.clear();
             tape.sample(pose);
@@ -2969,7 +2998,7 @@ void Game::update(const Input& in) {
         // Keep the tape/audio bookkeeping the render path expects. Also
         // ends the tick when we just got out, so the same GRAB tap can't
         // immediately re-enter a car via switchGear below.
-        street.streamCity(pose.p);
+        if (!replicatedWorld()) street.streamCity(pose.p);  // v4: host streams the city
         street.snapshot(pose);
         light(pose);
         appendRemotePlayers(pose);
@@ -3117,7 +3146,7 @@ void Game::update(const Input& in) {
             toggleArcade();
         else if (rideAlong(in)) {
             // Boarded a peer's vehicle this tick (#28): stay seated.
-            street.streamCity(pose.p);
+            if (!replicatedWorld()) street.streamCity(pose.p);
             street.snapshot(pose);
             light(pose);
             appendRemotePlayers(pose);
@@ -3128,14 +3157,14 @@ void Game::update(const Input& in) {
     }
     if (in.tap[BAIL] && (pose.travel == BMX || onBoard() || motorcycling()))
         bail(velocity, V{}, max(6.25f, len(velocity)), true);
-    street.streamCity(pose.p);
+    if (!replicatedWorld()) street.streamCity(pose.p);  // v4: host owns the street
     street.traffic(pose);
     street.playerAt = pose.p;
     street.playerVel = velocity;
     street.playerMounted = !walking();
     street.playerCyclist = !walking() && !driving();
     street.playerSpeed = abs(pose.speed);
-    street.pedestrians();
+    if (!replicatedWorld()) street.pedestrians();  // peds are replicated on clients (v4)
     // Thug grab: a thug who reaches a mounted player yanks them off. Runs
     // before brawl(), which would otherwise clear aggro while mounted.
     if (!walking() && !driving() && !pose.skeleton && contact == PAVEMENT) {
@@ -3217,8 +3246,10 @@ void Game::update(const Input& in) {
         queuedReplay = false;
         playTape();
     }
-    pursue();
-    street.emergency(pose.p, forward(cameraYaw));
+    if (!replicatedWorld()) {
+        pursue();
+        street.emergency(pose.p, forward(cameraYaw));
+    }
     if (!street.ems.news.empty()) {
         if (noticeTime <= 0 && mode == RIDE) say(street.ems.news, 2.2f);
         street.ems.news.clear();

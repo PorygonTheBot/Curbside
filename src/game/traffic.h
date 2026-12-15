@@ -30,6 +30,8 @@ struct Civilian {
     int driverOf = -1;
     // A serious casualty stays down until an ambulance crew carries them off,
     // or they despawn once out of view. medic is the unit assigned to them.
+    // Replicated-world park slot (protocol v4), like Vehicle::hidden.
+    bool hidden = false;
     bool injured = false, carried = false;
     int medic = -1;
     float down = 0;

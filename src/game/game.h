@@ -188,6 +188,10 @@ struct Game {
     void lanEvent(const net::Event& e);
     void lanSay(const string& text, int slot);
     void appendRemotePlayers(Pose& out) const;
+    // Shared world (protocol v4): clients render the host's NPCs and
+    // suppress their own street simulation entirely.
+    bool replicatedWorld() const;
+    void pumpNpcWorld();
     // Shared rides + player collision (#28).
     bool rideAlong(const Input& in);
     void leaveRide(bool announce = true);

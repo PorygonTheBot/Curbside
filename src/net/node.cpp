@@ -111,6 +111,38 @@ bool Blend::sample(float now, Avatar& out) const {
     return true;
 }
 
+// ---------------------------------------------------------------- NpcPair
+
+bool NpcPair::push(uint32_t gen, std::map<uint16_t, Npc>&& ents, float now) {
+    if (count && gen <= seq) return false;  // stale or duplicate generation
+    prev = std::move(next);
+    next.ents = std::move(ents);
+    next.at = now;
+    seq = gen;
+    count = min(count + 1, 2);
+    return true;
+}
+
+bool NpcPair::sample(float now, Npc& out, uint16_t id) const {
+    if (!count) return false;
+    auto inNext = next.ents.find(id);
+    if (inNext == next.ents.end()) return false;
+    out = inNext->second;
+    if (count < 2) return true;
+    auto inPrev = prev.ents.find(id);
+    if (inPrev == prev.ents.end()) return true;
+    const Npc &a = inPrev->second, &b = inNext->second;
+    if (a.kind != b.kind || len(b.p - a.p) > 12.f) return true;  // recycled/teleport: snap
+    float span = max(next.at - prev.at, 1e-3f);
+    float t = limit((now - next.at) / span);
+    out.p = mix(a.p, b.p, t);
+    out.yaw = a.yaw + angleDiff(b.yaw, a.yaw) * t;
+    out.speed = mix(a.speed, b.speed, t);
+    out.wheel = mix(a.wheel, b.wheel, t);
+    // Flags, paint and door state are discrete: the newest generation wins.
+    return true;
+}
+
 // ---------------------------------------------------------------- Window
 
 vector<Event> Node::Window::accept(uint32_t seq, const Event& e) {
@@ -181,6 +213,9 @@ void Node::end(const string& why) {
     endWhy_ = why;
     status_ = why;
     spawnReady_ = false;
+    npcs_.clear();
+    npcIn_ = NpcAssembly{};
+    npcWorld_.clear();
 }
 
 int Node::players() const {
@@ -347,6 +382,75 @@ void Node::update(float now, const Avatar& me, float localClockHour) {
         Message m = stateOf(me, slot_, ++stateSeq_);
         for (auto& l : links_) sendTo(m, l.at);
     }
+    // Shared world: the host cuts a fresh NPC generation at 10 Hz. Each
+    // client gets only the entities near where the host last saw them,
+    // so the host's uplink stays at a few KB/s instead of the whole pool.
+    if (role_ == HOST && !npcWorld_.empty() && now - lastNpc_ >= 1.f / kNpcHz - 1e-4f) {
+        lastNpc_ = now;
+        sendNpcWorld(now);
+    }
+}
+
+void Node::sendNpcWorld(float) {
+    ++npcSeq_;
+    if (!npcSeq_) ++npcSeq_;  // generation 0 means "nothing received"
+    for (auto& link : links_) {
+        // Relevance centre: the last snapshot this client sent us. A
+        // client we have never heard from gets the whole world (it is
+        // joining beside the host, so the host's own position centres it).
+        V centre = me_.p;
+        Avatar seen;
+        if (peers_[size_t(link.slot)].blend.sample(now_, seen)) centre = seen.p;
+        struct Ranked {
+            float dist;
+            const Npc* npc;
+        };
+        vector<Ranked> near;
+        near.reserve(npcWorld_.size());
+        for (const auto& n : npcWorld_) {
+            float d = len(n.p - centre);
+            // Cars (draw range 157 m) are kept well past their draw radius
+            // so one travels in before it pops; peds draw at 58 m.
+            float range = n.kind >= 0 ? 240.f : 130.f;
+            if (d <= range) near.push_back({d, &n});
+        }
+        std::sort(near.begin(), near.end(), [](const Ranked& a, const Ranked& b) { return a.dist < b.dist; });
+        // Nearest-first ordering also caps the work if the pool ever
+        // outgrows the chunk budget: far entities simply ride the next
+        // generation, which is at most a tenth of a second later.
+        size_t cap = size_t(Message::kNpcChunk) * 64;
+        if (near.size() > cap) near.resize(cap);
+        if (near.empty()) continue;
+        int chunks = int((near.size() + Message::kNpcChunk - 1) / Message::kNpcChunk);
+        for (int c = 0; c < chunks; c++) {
+            Message m;
+            m.type = MSG_NPC;
+            m.seq = npcSeq_;
+            m.chunk = uint8_t(c);
+            m.chunks = uint8_t(chunks);
+            for (int i = c * Message::kNpcChunk; i < (c + 1) * Message::kNpcChunk && i < int(near.size()); i++)
+                m.npcs.push_back(*near[size_t(i)].npc);
+            sendTo(m, link.at);
+        }
+    }
+}
+
+void Node::feedNpcChunk(const Message& m, float now) {
+    // Assemble a generation; apply it only whole, so clients never see a
+    // half-updated crowd. A newer generation's first chunk abandons any
+    // older partial assembly (the old world keeps blending meanwhile).
+    if (m.seq < npcIn_.gen) return;
+    if (m.seq != npcIn_.gen || m.chunks != npcIn_.chunks) {
+        npcIn_ = NpcAssembly{};
+        npcIn_.gen = m.seq;
+        npcIn_.chunks = m.chunks;
+    }
+    if (npcIn_.parts.count(m.chunk)) return;  // duplicate chunk
+    npcIn_.parts.emplace(m.chunk, m.npcs);
+    for (const auto& n : m.npcs) npcIn_.ents[n.id] = n;
+    if (npcIn_.parts.size() < npcIn_.chunks) return;
+    npcs_.push(m.seq, std::move(npcIn_.ents), now);
+    npcIn_ = NpcAssembly{};
 }
 
 void Node::handle(const Message& m, Address from, float now) {
@@ -454,6 +558,8 @@ void Node::hostHandle(const Message& m, Address from, float now) {
         q.erase(std::remove_if(q.begin(), q.end(), [&](const Pending& p) { return p.seq == m.seq; }), q.end());
         return;
     }
+    case MSG_NPC:
+        return;  // the host is the only sender; clients never originate NPCs
     case MSG_BYE:
         drop(size_t(link - links_.data()), true);
         return;
@@ -525,6 +631,9 @@ void Node::clientHandle(const Message& m, Address from, float now) {
         q.erase(std::remove_if(q.begin(), q.end(), [&](const Pending& p) { return p.seq == m.seq; }), q.end());
         return;
     }
+    case MSG_NPC:
+        feedNpcChunk(m, now);
+        return;
     case MSG_BYE:
         end("HOST LEFT   /   SINGLE PLAYER");
         return;
