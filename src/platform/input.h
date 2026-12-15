@@ -9,13 +9,13 @@
 // rising edge so a tap is reliable even at a low frame rate.
 #ifdef _WIN32
 using KeySym = unsigned long;
-inline constexpr KeySym NATIVE_KEY_5 = '5', NATIVE_KEY_F8 = 0x77;  // VK_F8
+inline constexpr KeySym NATIVE_KEY_5 = '5', NATIVE_KEY_F8 = 0x77, NATIVE_KEY_G = 'G';  // VK_F8
 #elif defined(__APPLE__)
 using KeySym = unsigned short;
-inline constexpr KeySym NATIVE_KEY_5 = 23, NATIVE_KEY_F8 = 71;  // kVK_ANSI_5, kVK_F10
+inline constexpr KeySym NATIVE_KEY_5 = 23, NATIVE_KEY_F8 = 100, NATIVE_KEY_G = 5;  // kVK_ANSI_5, kVK_F8, kVK_ANSI_G
 #else
 #include "platform/x11.h"
-inline constexpr KeySym NATIVE_KEY_5 = XK_5, NATIVE_KEY_F8 = XK_F8;
+inline constexpr KeySym NATIVE_KEY_5 = XK_5, NATIVE_KEY_F8 = XK_F8, NATIVE_KEY_G = XK_g;
 #endif
 
 enum Key {

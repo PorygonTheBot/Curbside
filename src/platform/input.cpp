@@ -108,9 +108,9 @@ int lookup(KeySym k) {
     switch (k) {
     case 23:  // 5
         return ARCADE_KEY;
-    case 71:  // F8
+    case 100:  // F8
         return BLOOD_KEY;
-    case 96:  // F7
+    case 98:  // F7
         return TIME_KEY;
     case 101:  // F9
         return MULTIPLAYER_KEY;
@@ -132,7 +132,7 @@ int lookup(KeySym k) {
         return BOARD_KEY;
     case 48:  // Tab
         return SWAP;
-    case 43:  // G
+    case 5:  // G (43 is Comma, which stays unmapped)
         return GRAB;
     case 38:  // J
         return PUNCH;
@@ -194,7 +194,7 @@ int lookup(KeySym k) {
         return MUTE;
     case 45:  // N
         return MUSIC;
-    case 111:  // F11
+    case 103:  // F11
         return FULL;
     case 4:  // H
         return HELP;

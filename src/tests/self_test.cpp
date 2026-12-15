@@ -954,6 +954,7 @@ int checks() {
     k.tap[BLOOD_KEY] = true;
     advance(g, k, 1);
     verify(!g.blood && !g.pose.marks && lookup(NATIVE_KEY_F8) == BLOOD_KEY, "F8 clears blood effects");
+    verify(lookup(NATIVE_KEY_G) == GRAB, "G key grabs / enters a car on every platform");
     plaza();
     k.tap[CLICK] = true;
     advance(g, k, 1);
