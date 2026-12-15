@@ -683,25 +683,46 @@ void UI::subwayPanel(const Game& g) {
     rect(L + 9, y, 670, 8, mint);
     text("SUBWAY   /   RIDE THE LINE", L + 36, y + 30, 15, mint, micro);
     text("CHOOSE A STATION", L + 36, y + 58, 36, milk, heavy);
-    int rows = (int)list.size();
+    // Nearest-first order from where you entered, so the useful stations
+    // are at the top of the picker (issue #29).
+    vector<int> order;
+    order.reserve(list.size());
+    for (int i = 0; i < (int)list.size(); i++)
+        if (i != g.subwayStation) order.push_back(i);
+    V origin = (g.subwayStation >= 0 && g.subwayStation < (int)list.size()) ? list[g.subwayStation].pos : g.pose.p;
+    sort(order.begin(), order.end(), [&](int a, int b) {
+        float da = len((list[a].pos - origin).flat()), db = len((list[b].pos - origin).flat());
+        return da < db;
+    });
+    order.insert(order.begin(), g.subwaySpot);
+    int rows = (int)order.size();
     int per = min(rows, 12);
-    int first = g.subwaySpot;
+    int sel = 0;
+    for (int i = 0; i < rows; i++)
+        if (order[i] == g.subwaySpot) { sel = i; break; }
+    int first = max(0, min(sel - per / 2, rows - per));
+    string dest = (g.subwaySpot >= 0 && g.subwaySpot < (int)list.size()) ? list[g.subwaySpot].line : string("");
+    text(fmt("ENTER  RIDE TO  %s", dest.c_str()), L + 36, y + 100, 15, lemon, heavy);
     for (int r = 0; r < per; r++) {
-        int i = (first - per / 2 + r + rows * 3) % max(1, rows);
-        if (i < 0 || i >= rows) continue;
+        int oi = first + r;
+        if (oi >= rows) break;
+        int i = order[oi];
         bool active = i == g.subwaySpot;
-        float topRow = y + 118 + r * 34.f;
+        float topRow = y + 124 + r * 34.f;
         rect(L + 31, topRow - 3, 620, 30, active ? lemon : iron, active ? 1 : .3f, 4);
-        text(list[i].line, L + 48, topRow + 6, 14, active ? ink : milk, heavy, 0, 400);
-        float d = len((list[i].pos - g.pose.p).flat());
+        string label = list[i].name.empty() ? list[i].line : list[i].name + "  " + list[i].line;
+        text(label, L + 48, topRow + 6, 14, active ? ink : milk, heavy, 0, 400);
+        float d = len((list[i].pos - origin).flat());
         text(fmt("%.0f M", d), L + 620, topRow + 9, 12, active ? iron : steel, signage, 1, 80);
     }
     key("W/S", L + 36, y + 545, 28, milk);
     text("LINE", L + 115, y + 553, 14, milk, signage);
-    key("ENTER", L + 300, y + 545, 28, lemon);
-    text("RIDE", L + 392, y + 553, 14, lemon, signage);
-    key("G/ESC", L + 520, y + 545, 28, milk);
-    text("BACK", L + 612, y + 553, 14, milk, signage);
+    key("A/D", L + 200, y + 545, 28, milk);
+    text("WALK", L + 272, y + 553, 14, milk, signage);
+    key("ENTER", L + 400, y + 545, 28, lemon);
+    text("BOARD", L + 500, y + 553, 14, lemon, signage);
+    key("G/ESC", L + 590, y + 545, 28, milk);
+    text("EXIT", L + 660, y + 553, 14, milk, signage);
 }
 
 void UI::multiplayerPanel(const Game& g) {

@@ -1869,7 +1869,10 @@ void Game::rideSubway(int station) {
     tape.lead.clear();
     tape.sample(pose);
     mode = RIDE;
-    say(fmt("SUBWAY   /   %s", list[station].line.c_str()), 2.2f);
+    if (!list[station].name.empty())
+        say(fmt("SUBWAY   /   %s", list[station].name.c_str()), 2.2f);
+    else
+        say(fmt("SUBWAY   /   %s", list[station].line.c_str()), 2.2f);
     audio.play(START);
     hintTime = 4.f;
 }
@@ -2234,7 +2237,9 @@ bool Game::subway(const Input& in) {
         subwayStation = here;
         subwayDepth = 0;
         subwayTime = 0;
+        subwayTrainOff = subwayTrainOffset(0);
         buildSubwayStation(list[here].pos, list[here].yaw, list[here].line);
+        pose.p = subwayStand(pose.yaw);
         mode = SUBWAY;
         audio.play(TICK);
         say("DOWN TO THE PLATFORM", 1.8f);
@@ -2242,21 +2247,82 @@ bool Game::subway(const Input& in) {
     }
     subwayDepth = min(1.f, subwayDepth + step * 1.75f);
     subwayTime += step;
+    // Keep the train arriving on its cycle (issue #29): rebuild the hall
+    // mesh only when the offset band changes meaningfully (cheap: the
+    // hall is a few hundred boxes, and this runs at most a few times a
+    // second while the player is underground).
+    {
+        float off = subwayTrainOffset(subwayTime);
+        if (abs(off - subwayTrainOff) > 1.5f) {
+            subwayTrainOff = off;
+            if (subwayStation >= 0 && subwayStation < (int)list.size())
+                buildSubwayStation(list[subwayStation].pos, list[subwayStation].yaw, list[subwayStation].line);
+        }
+    }
     if (in.tap[GRAB] || in.tap[SPOTS] || in.tap[ESCAPE] || in.tap[PAUSE]) {
         mode = RIDE;
         subwayDepth = 0;
+        // Back out at the street entrance we came in, not underground.
+        if (subwayStation >= 0 && subwayStation < (int)list.size()) {
+            pose.p = list[subwayStation].pos;
+            pose.p.y = floorLevel(pose.p);
+            pose.yaw = cameraYaw = list[subwayStation].yaw;
+            velocity = {};
+            street.streamCity(pose.p);
+            street.snapshot(pose);
+            tape.lead.clear();
+            tape.sample(pose);
+        }
         audio.play(TICK);
         say("BACK ON THE STREET", 1.4f);
         return true;
     }
-    int delta = (in.tap[DOWN] || in.tap[S]) - (in.tap[UP] || in.tap[W]);
-    if (delta && !list.empty()) {
-        subwaySpot = (subwaySpot + delta + (int)list.size()) % (int)list.size();
-        audio.play(TICK);
+    // Walk the hall on foot (issue #29): A/D turn, W/S move. Held keys are
+    // used so the player strolls the platform while the picker stays handy.
+    float turn = (in.held[A] || in.held[LEFT] ? -1 : 0) + (in.held[D] || in.held[RIGHT] ? 1 : 0);
+    if (turn) pose.yaw += turn * step * 2.2f;
+    float drive = (in.up() ? 1 : 0) - (in.down() ? 1 : 0);
+    if (drive || turn) {
+        V f = forward(pose.yaw);
+        V want = pose.p + f * drive * step * 3.4f;
+        // Clamp to the hall: along the platform, across the platform, never
+        // into the track trench or through the walls.
+        float along = dot(want - subwayFloor, forward(subwayYaw));
+        float across = dot(want - subwayFloor, rightOf(forward(subwayYaw)));
+        along = limit(along, -15.f, 15.f);
+        across = limit(across, -2.4f, 3.f);
+        pose.p = subwayFloor + forward(subwayYaw) * along + rightOf(forward(subwayYaw)) * across;
+        pose.p.y = subwayFloor.y;
     }
     if ((in.tap[ENTER] || in.tap[SPACE]) && !list.empty()) {
+        // Cycle with W/S taps happens below; ENTER boards to the selection.
+        if (subwaySpot == subwayStation) {
+            // Boarding the train you arrived on: ride to the next station.
+            subwaySpot = (subwaySpot + 1) % (int)list.size();
+        }
         rideSubway(subwaySpot);
         return true;
+    }
+    // W/S tap cycles the destination (nearest-first ordering lives in the
+    // picker; here we step through the station list).
+    int delta = (in.tap[DOWN] || in.tap[S]) - (in.tap[UP] || in.tap[W]);
+    if (delta && !list.empty()) {
+        vector<int> order;
+        order.reserve(list.size());
+        for (int i = 0; i < (int)list.size(); i++)
+            if (i != subwayStation) order.push_back(i);
+        sort(order.begin(), order.end(), [&](int a, int b) {
+            float da = len((list[a].pos - list[subwayStation].pos).flat());
+            float db = len((list[b].pos - list[subwayStation].pos).flat());
+            return da < db;
+        });
+        order.insert(order.begin(), subwaySpot);
+        int sel = 0;
+        for (int i = 0; i < (int)order.size(); i++)
+            if (order[i] == subwaySpot) { sel = i; break; }
+        sel = (sel + delta + (int)order.size()) % (int)order.size();
+        subwaySpot = order[sel];
+        audio.play(TICK);
     }
     return true;
 }
@@ -2976,7 +3042,7 @@ Pose Game::displayPose() const {
     if (mode == PLAYBACK) return playback().get();
     if (mode == SUBWAY) {
         Pose p = pose;
-        p.p = subwayStand(p.yaw);
+        // pose.p already sits in the hall (set on entry, moved by subway()).
         p.travel = ON_FOOT;
         p.skeleton.reset();
         p.underground = true;

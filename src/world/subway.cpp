@@ -7,6 +7,7 @@ Mesh subwayMesh;
 bool subwayMeshDirty = false;
 V subwayFloor;
 float subwayYaw = 0;
+float subwayTrainOff = 0;
 
 namespace {
 
@@ -108,19 +109,28 @@ void platform(V center, float yaw, const string& line) {
         slab({-12.f + i * 7.4f, 2.55f, -6.15f}, {2.3f, 1.4f, .04f}, color(0xf3efe2));
     }
     label("SERVICE   CHANGES", {12.4f, 3.5f, -6.12f}, 3.4f, .42f, color(0x24302f), LIT, signage);
+}
 
-    // Train waiting at the platform: body, windows, doors, cab lights.
+// A lit train rides the visible track on a short cycle (issue #29): it
+// eases in, dwells at the platform with doors lit, then departs. The whole
+// consist slides along the local X axis; the offset comes from
+// subwayTrainOffset() so this builder stays a pure function of time.
+void train(float off) {
     for (int car = 0; car < 3; car++) {
-        float x = -9.f + car * 8.4f;
+        float x = off - 9.f + car * 8.4f;
         V body = car == 1 ? color(0xc9c3b2) : color(0xd5cfbd);
         slab({x, 1.55f, -4.85f}, {8.f, 3.1f, 2.4f}, body);
         slab({x, 3.15f, -4.85f}, {8.05f, .16f, 2.45f}, color(0x8f968f));
         slab({x, .12f, -4.85f}, {8.f, .2f, 2.44f}, color(0x2c3034));
         for (int w = -2; w <= 2; w++)
             slab({x + w * 1.42f, 2.25f, -3.63f}, {1.06f, .78f, .06f}, color(0x2c4a57));
-        for (int d : {-1, 1}) slab({x + d * 2.4f, 1.6f, -3.62f}, {1.f, 2.4f, .06f}, color(0x9fa8a5));
+        // Doors: lit warm while the train dwells at the platform.
+        for (int d : {-1, 1}) slab({x + d * 2.4f, 1.6f, -3.62f}, {1.f, 2.4f, .06f}, color(0xffdf9e));
         slab({x + 3.6f, .62f, -3.66f}, {.5f, .28f, .05f}, color(0xfff1c0));
+        slab({x - 3.6f, .62f, -3.66f}, {.5f, .28f, .05f}, color(0xfff1c0));
         for (int s : {-1, 1}) slab({x + s * 3.4f, 1.85f, -4.85f}, {.24f, 1.2f, 2.4f}, color(0xb5ae9c));
+        // Wheels on the rails.
+        for (int s : {-1, 1}) for (float u : {-2.6f, 2.6f}) slab({x + u, .18f, -4.85f + s * .62f}, {.7f, .36f, .18f}, color(0x22262b));
     }
 }
 
@@ -135,6 +145,7 @@ void buildSubwayStation(V entrance, float yaw, const string& line) {
     out = &subwayMesh;
     base = {};
     platform(subwayFloor, yaw, line);
+    train(subwayTrainOff);
     base = saved;
     out = previous;
     subwayMeshDirty = true;  // uploaded on the next drawn frame (needs GL)
@@ -151,4 +162,22 @@ V subwayAim() {
 V subwayStand(float& yaw) {
     yaw = subwayYaw;
     return subwayFloor + forward(subwayYaw) * 9.2f + rightOf(forward(subwayYaw)) * 1.35f;
+}
+
+V subwayBoard(float& yaw) {
+    // Stand by the yellow line facing the train (toward -rightOf(f)).
+    yaw = subwayYaw - PI * .5f;
+    return subwayFloor + forward(subwayYaw) * 2.2f + rightOf(forward(subwayYaw)) * -1.1f;
+}
+
+float subwayTrainOffset(float time) {
+    // 3.2 s cycle: arrive 2.2 s, dwell 0.7 s, depart 0.3 s (hidden beyond).
+    float c = fmodf(time, 3.2f);
+    if (c < 2.2f) {
+        float t = smooth(c / 2.2f);
+        return mix(-26.f, 0.f, t);
+    }
+    if (c < 2.9f) return 0.f;
+    float t = smooth((c - 2.9f) / .3f);
+    return mix(0.f, 26.f, t);
 }

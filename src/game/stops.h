@@ -42,6 +42,7 @@ int closestStop(V p);
 struct Station {
     V pos;
     string line;
+    string name;  // curated stations only; empty for survey clusters
     float yaw = 0;
 };
 const vector<Station>& stations();
