@@ -554,11 +554,17 @@ void UI::pause(const Game& g) {
 V UI::mapPoint(V world, V centre, float cx, float cy, float span, float heading, bool rotate) const {
     V d = (world - centre).flat();
     if (rotate) {
-        float c = cosf(heading), sn = sinf(heading);
-        float x = d.x * c - d.z * sn, z = d.x * sn + d.z * c;
-        d = {x, 0, z};
+        // Heading-up: screen axes are the player's own right/forward axes.
+        // forward(yaw) = (sin, 0, -cos) and rightOf(it) = (cos, 0, sin), so
+        // screen x = d . right and screen y (down positive) = -d . forward:
+        // a point ahead lands above centre, a point to the left lands left,
+        // at every yaw. (The old rotation by +heading was the transpose:
+        // at yaw PI/2 it put ahead below centre and swapped left/right.)
+        V f = forward(heading), r = rightOf(f);
+        d = {dot(d, r), 0, -dot(d, f)};
     }
-    // World: +x east, -z north. Screen: +x right, +y down.
+    // World: +x east, -z north. Screen: +x right, +y down. North-up when
+    // unrotated: north (-z) has d.z < 0 and so lands above centre.
     return {cx + d.x / span, cy + d.z / span, 0};
 }
 
@@ -592,6 +598,34 @@ void UI::minimap(const Game& g) {
         V q = point(stops[i].pos);
         if (q.x < x || q.x > x + size || q.y < y || q.y > y + size) continue;
         circle(q, i == near ? 4.5f : 3.f, i == near ? lemon : mint, .9f, 10);
+    }
+    // Subway stations (#32): small violet squares, under the vehicle markers.
+    for (auto& st : stations()) {
+        V q = point(st.pos);
+        if (q.x < x || q.x > x + size || q.y < y || q.y > y + size) continue;
+        rect(q.x - 3.2f, q.y - 3.2f, 6.4f, 6.4f, color(0xc07fff), .95f, 1.5f);
+    }
+    // Police (incl. SWAT vans) and ambulances (#32): flashing blue/red dots
+    // and white dots with a red cross, readable at minimap span. The car the
+    // player is driving sits under the arrow, so skip it.
+    bool flash = sinf(g.now * 22.f) > 0;
+    for (int i = 0; i < (int)g.street.cars.size(); i++) {
+        const Vehicle& c = g.street.cars[i];
+        bool police = policeVehicle(c.kind) || c.swat;
+        bool medic = c.kind == AMBULANCE;
+        if (!police && !medic) continue;
+        if (i == g.street.controlled) continue;
+        V q = point(c.p);
+        if (q.x < x || q.x > x + size || q.y < y || q.y > y + size) continue;
+        if (police) {
+            circle(q, 5.f, ink, .9f, 12);
+            circle(q, 3.8f, flash ? color(0x287dff) : red, 1, 12);
+        } else {
+            circle(q, 5.f, ink, .9f, 12);
+            circle(q, 3.8f, white, 1, 12);
+            rect(q.x - 1.1f, q.y - 3.f, 2.2f, 6.f, red, 1);
+            rect(q.x - 3.f, q.y - 1.1f, 6.f, 2.2f, red, 1);
+        }
     }
     // Other LAN players (#6), pinned to the rim when out of range.
     if (net::lan.node.online()) {
@@ -633,6 +667,7 @@ void UI::stopsPanel(const Game& g) {
         rect(mx - 3, my - 3, mw + 6, mh + 6, iron, .9f, 8);
         rect(mx, my, mw, mh, color(0x0d1420), .95f, 8);
         auto proj = [&](V wp) {
+            // North-up: +x east right, -z north up (d.z < 0 => above centre).
             V d = (wp - centre).flat();
             return V(mx + mw * .5f + d.x / span * mw, my + mh * .5f + d.z / span * mw, 0);
         };
@@ -649,6 +684,12 @@ void UI::stopsPanel(const Game& g) {
             bool active = g.spot == i;
             circle(q, active ? 6.f : 3.5f, active ? lemon : mint, active ? 1.f : .85f, 12);
             if (active) circle(q, 10.f, lemon, .5f, 20);
+        }
+        // Subway stations (#32): small violet squares, matching the minimap.
+        for (auto& st : stations()) {
+            V q = proj(st.pos);
+            if (q.x < mx || q.x > mx + mw || q.y < my || q.y > my + mh) continue;
+            rect(q.x - 3.2f, q.y - 3.2f, 6.4f, 6.4f, color(0xc07fff), .95f, 1.5f);
         }
         V pq = proj(g.pose.p);
         if (pq.x >= mx && pq.x <= mx + mw && pq.y >= my && pq.y <= my + mh)

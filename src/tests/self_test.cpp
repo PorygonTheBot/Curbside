@@ -1594,8 +1594,34 @@ int checks() {
         V south = mui.mapPoint({0, 0, 100}, centre, 500, 400, 1000.f);
         verify(east.x > 500.f && north.y < 400.f && south.y > 400.f,
                "Map projection is north-up (east right, north up)");
-        V rot = mui.mapPoint({100, 0, 0}, centre, 500, 400, 1000.f, PI / 2, true);
-        verify(abs(rot.x - 500.f) < 1.f, "Heading-up rotation maps forward to up");
+        // Heading-up (#30): the player arrow always points screen-up, so a
+        // point ahead must project above centre and a point to the player's
+        // left must project left, at every yaw. forward(yaw) is
+        // (sin yaw, 0, -cos yaw); left is -rightOf(forward).
+        {
+            float yaws[] = {0.f, PI / 2, PI, -PI / 2, .7f};
+            bool aheadUp = true, leftLeft = true, aheadCentred = true, behindDown = true,
+                 rightRight = true;
+            for (float yaw : yaws) {
+                V ahead = mui.mapPoint(centre + forward(yaw) * 100.f, centre, 500, 400, 1000.f, yaw,
+                                       true);
+                V left = mui.mapPoint(centre - rightOf(forward(yaw)) * 100.f, centre, 500, 400,
+                                      1000.f, yaw, true);
+                V right = mui.mapPoint(centre + rightOf(forward(yaw)) * 100.f, centre, 500, 400,
+                                       1000.f, yaw, true);
+                V behind = mui.mapPoint(centre - forward(yaw) * 100.f, centre, 500, 400, 1000.f,
+                                        yaw, true);
+                aheadUp &= ahead.y < 400.f - .01f;  // 100 m at span 1000 is 0.1 map units
+                aheadCentred &= abs(ahead.x - 500.f) < .01f;
+                behindDown &= behind.y > 400.f + .01f;
+                leftLeft &= left.x < 500.f - .01f;
+                rightRight &= right.x > 500.f + .01f;
+            }
+            verify(aheadUp && aheadCentred && behindDown,
+                   "Minimap heading-up: ahead projects above centre at yaws 0, PI/2, PI, -PI/2, 0.7 (#30)");
+            verify(leftLeft && rightRight,
+                   "Minimap heading-up: left projects left and right projects right at every yaw (#30)");
+        }
         // The HUD minimap scales metres into its own panel; a road 450 m away
         // must land on the rim, not on the centre pixel.
         V anchor = {240, 170};
