@@ -19,6 +19,16 @@
 // Authority: the host owns seats (slot 1 = host, 2..8 = clients), the
 // session clock (time of day) and the spawn point (next to the host).
 // Host exit or silence drops clients back to single-player.
+//
+// Shared world (protocol v4): the host is also authoritative for every
+// NPC — traffic, parked cars, police, ambulances and pedestrians. The
+// game hands the host's street to Node::setNpcs each tick; the host axes
+// a fresh generation of MSG_NPC chunks (10 Hz, relevance-filtered per
+// client against that player's last known position)
+// client against that player's last known position) and clients keep
+// the newest two complete generations in a pair of NpcBlends, sampled
+// exactly like player Blend. Client-local street simulation is the
+// game's business: it must stay off while a client is seated.
 
 #include <array>
 #include <deque>
@@ -76,6 +86,24 @@ struct Peer {
     float lastHeard = -1e9f;
 };
 
+// Two-generation interpolation for the shared NPC world, keyed by the
+// host's stable pool indices. Sampled with the same 100 ms delay and
+// teleport snap as player Blend, so crowds glide through packet loss
+// instead of jittering. Entities missing from a generation are absent:
+// the game parks their pool slot, exactly like a recycled street car.
+struct NpcBlend {
+    float at = 0;
+    std::map<uint16_t, Npc> ents;
+};
+struct NpcPair {
+    NpcBlend prev, next;  // next = newest complete generation
+    uint32_t seq = 0;     // generation of `next` (0 = nothing received)
+    int count = 0;
+    bool push(uint32_t gen, std::map<uint16_t, Npc>&& ents, float now);
+    bool sample(float now, Npc& out, uint16_t id) const;
+    void clear() { *this = NpcPair{}; }
+};
+
 struct HostInfo {
     Address at;
     string name;
@@ -95,6 +123,17 @@ public:
     void leave();
     // Drain the socket, run timers, send this tick's snapshot.
     void update(float now, const Avatar& me, float localClockHour);
+    // Host: hand over this tick's authoritative NPC world (the game
+    // rebuilds the vector every frame). Clients ignore it: the host's
+    // generations arrive on MSG_NPC instead.
+    void setNpcs(const vector<Npc>& world) { npcWorld_ = world; }
+    // True on a client that renders (and collides with) the host's world
+    // instead of simulating its own.
+    bool followsHostWorld() const { return role_ == CLIENT; }
+    // Client: the interpolated NPC with this host id, if it is in range.
+    bool sampleNpc(uint16_t id, float now, Npc& out) const { return npcs_.sample(now, out, id); }
+    const std::map<uint16_t, Npc>& npcs() const { return npcs_.next.ents; }
+    uint32_t npcGeneration() const { return npcs_.seq; }
     // Queue a reliable event from this player to everyone else.
     void send(Event e);
 
@@ -145,6 +184,8 @@ private:
     void handle(const Message& m, Address from, float now);
     void hostHandle(const Message& m, Address from, float now);
     void clientHandle(const Message& m, Address from, float now);
+    void sendNpcWorld(float now);       // host: cut + send one generation per client
+    void feedNpcChunk(const Message& m, float now);  // client: assemble a generation
     void deliver(Link& link, const Event& e);
     void queue(Link& link, const Event& e);
     void seat(Link& link, const string& peerName, float now);
@@ -160,9 +201,18 @@ private:
     string name_;
     string status_;
     float clock_ = 8;
-    float now_ = 0, started_ = 0, lastState_ = -1e9f, lastHello_ = -1e9f;
-    uint32_t nonce_ = 0, stateSeq_ = 0;
+    float now_ = 0, started_ = 0, lastState_ = -1e9f, lastHello_ = -1e9f, lastNpc_ = -1e9f;
+    uint32_t nonce_ = 0, stateSeq_ = 0, npcSeq_ = 0;
     Avatar me_;
+    vector<Npc> npcWorld_;  // host side: this tick's authoritative world
+    NpcPair npcs_;          // client side: blended shared world
+    // Client side: the generation currently being assembled chunk by chunk.
+    struct NpcAssembly {
+        uint32_t gen = 0;
+        uint8_t chunks = 0;
+        std::map<uint8_t, vector<Npc>> parts;
+        std::map<uint16_t, Npc> ents;
+    } npcIn_;
     vector<Link> links_;  // host: one per client; client: [0] = host
     std::array<Peer, kMaxPlayers + 1> peers_{};
     vector<Event> inbox_;

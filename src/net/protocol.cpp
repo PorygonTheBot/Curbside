@@ -10,6 +10,7 @@ namespace {
 
 constexpr uint8_t kMagic0 = 'C', kMagic1 = 'B';
 constexpr float kWorld = 200000.f;   // generous bound on any coordinate
+constexpr uint16_t kNpcMaxId = 16000;  // street pool indices + ped offset; generous
 
 struct Writer {
     vector<uint8_t> out;
@@ -132,6 +133,23 @@ bool getAvatar(Reader& r, Avatar& a) {
     return true;
 }
 
+bool okNpc(const Npc& n) {
+    if (!inWorld(n.p) || n.id > kNpcMaxId) return false;
+    if (n.kind >= 0) {  // a car body
+        if (n.kind > int8_t(kMaxVehicle) || n.paint > kMaxPaint) return false;
+        if (abs(n.speed) > 500.f || abs(n.wheel) > 1e6f) return false;
+    } else {  // a pedestrian, officer or thug
+        if (n.kind < NPC_THUG) return false;
+        if (abs(n.speed) > 2 * PI * 64.f) return false;  // phase stays bounded
+        if (n.wheel < 0.f || n.wheel > 1.5f) return false;  // run amount
+    }
+    if (!std::isfinite(n.yaw) || abs(n.yaw) > 1e5f) return false;
+    if (n.action < 0.f || n.action > 1.f) return false;  // door fraction
+    if (n.flags & ~uint8_t(NPC_BRAKING | NPC_SIREN | NPC_SWAT | NPC_OCCUPIED | NPC_HIDDEN | NPC_FALLEN))
+        return false;
+    return true;
+}
+
 }  // namespace
 
 string cleanName(string name, size_t maxLen) {
@@ -195,6 +213,26 @@ vector<uint8_t> encode(const Message& m) {
     case MSG_DISCOVER:
         w.u32(m.nonce);
         break;
+    case MSG_NPC: {
+        w.u32(m.seq);
+        w.u8(m.chunk);
+        w.u8(m.chunks);
+        size_t count = std::min(m.npcs.size(), size_t(Message::kNpcChunk));
+        w.u8(uint8_t(count));
+        for (size_t i = 0; i < count; i++) {
+            const Npc& n = m.npcs[i];
+            w.u16(n.id);
+            w.u8(uint8_t(n.kind));
+            w.u8(n.paint);
+            w.u8(n.flags);
+            w.v3(n.p);
+            w.f32(n.yaw);
+            w.f32(n.speed);
+            w.f32(n.wheel);
+            w.f32(n.action);
+        }
+        break;
+    }
     case MSG_BEACON:
         w.u32(m.nonce);
         w.u32(m.seq);  // host session id: dedupes a host heard on two interfaces
@@ -262,6 +300,28 @@ bool decode(const uint8_t* data, size_t len, Message& out) {
     case MSG_DISCOVER:
         m.nonce = r.u32();
         break;
+    case MSG_NPC: {
+        m.seq = r.u32();
+        m.chunk = r.u8();
+        m.chunks = r.u8();
+        uint8_t count = r.u8();
+        if (m.chunks < 1 || m.chunks > 64 || m.chunk >= m.chunks || count > Message::kNpcChunk) return false;
+        for (int i = 0; i < count; i++) {
+            Npc n;
+            n.id = r.u16();
+            n.kind = int8_t(r.u8());
+            n.paint = r.u8();
+            n.flags = r.u8();
+            n.p = r.v3();
+            n.yaw = r.f32();
+            n.speed = r.f32();
+            n.wheel = r.f32();
+            n.action = r.f32();
+            if (!okNpc(n)) return false;
+            m.npcs.push_back(n);
+        }
+        break;
+    }
     case MSG_BEACON:
         m.nonce = r.u32();
         m.seq = r.u32();

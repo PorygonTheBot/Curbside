@@ -218,7 +218,7 @@ void netChecks(const std::function<void(bool, const char*)>& verify) {
         m.avatar.flags = AV_BRAKING;
         m.avatar.paint = 3;
         const uint8_t golden[] = {
-            0x43, 0x42, 0x03, 0x01, 0x01, 0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x00, 0x58, 0x41, 0x03, 0x41,
+            0x43, 0x42, 0x04, 0x01, 0x01, 0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x00, 0x58, 0x41, 0x03, 0x41,
             0x6e, 0x61, 0x00, 0x00, 0xc0, 0xbf, 0x00, 0x00, 0x10, 0x40, 0x00, 0x00, 0x80, 0x44, 0x00, 0x00,
             0x00, 0x3f, 0x00, 0x00, 0x40, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -642,6 +642,210 @@ void netChecks(const std::function<void(bool, const char*)>& verify) {
             far.update(t);
         }
         verify(found && once && far.hosts().empty(), "LAN discovery lists a host once and forgets it when it leaves");
+    }
+
+    {
+        // Shared world (protocol v4): Npc codec round-trip + bounds.
+        Message m;
+        m.type = MSG_NPC;
+        m.from = 1;
+        m.seq = 41;
+        m.chunk = 1;
+        m.chunks = 3;
+        Npc car;
+        car.id = 7;
+        car.kind = PATROL;
+        car.paint = 0;
+        car.flags = NPC_SIREN | NPC_OCCUPIED;
+        car.p = {-100.f, 1.f, 55.5f};
+        car.yaw = 1.25f;
+        car.speed = -12.5f;
+        car.wheel = 44.25f;
+        car.action = .7f;
+        Npc ped;
+        ped.id = 152;
+        ped.kind = NPC_OFFICER;
+        ped.p = {3.f, .1f, -4.f};
+        ped.yaw = -2.f;
+        ped.speed = 9.75f;
+        ped.wheel = .8f;
+        m.npcs = {car, ped};
+        auto bytes = encode(m);
+        Message d;
+        bool ok = decode(bytes.data(), bytes.size(), d) && d.type == MSG_NPC && d.seq == 41 && d.chunk == 1 &&
+                  d.chunks == 3 && d.npcs.size() == 2 && d.npcs[0].id == 7 && d.npcs[0].kind == PATROL &&
+                  d.npcs[0].flags == (NPC_SIREN | NPC_OCCUPIED) && d.npcs[0].p.z == car.p.z &&
+                  d.npcs[0].speed == car.speed && d.npcs[0].action == car.action && d.npcs[1].id == 152 &&
+                  d.npcs[1].kind == NPC_OFFICER && d.npcs[1].wheel == ped.wheel;
+        verify(ok && bytes.size() < 120, "LAN NPC chunk round-trips cars and officers within one small datagram");
+        Message bad = m;
+        bad.npcs[0].kind = 99;
+        auto badKind = encode(bad);
+        bad = m;
+        bad.npcs[0].flags = 64;
+        auto badFlag = encode(bad);
+        bad = m;
+        bad.chunk = 3;
+        auto badChunk = encode(bad);
+        bad = m;
+        bad.npcs[1].kind = -9;
+        auto badPed = encode(bad);
+        verify(!decode(badKind.data(), badKind.size(), d) && !decode(badFlag.data(), badFlag.size(), d) &&
+                   !decode(badChunk.data(), badChunk.size(), d) && !decode(badPed.data(), badPed.size(), d),
+               "LAN NPC decoder rejects bad bodies, flags, chunk indices and ped kinds");
+    }
+    {
+        // Two-generation NPC blending: smooth motion, teleport snap,
+        // recycled-kind snap, and vanished entities drop out.
+        NpcPair pair;
+        Npc a;
+        a.id = 5;
+        a.kind = TAXI;
+        a.p = {0, 0, 0};
+        a.yaw = .2f;
+        a.speed = 10;
+        std::map<uint16_t, Npc> g1{{uint16_t(5), a}, {uint16_t(9), a}};
+        pair.push(1, std::map<uint16_t, Npc>(g1), 10.f);
+        Npc b = a;
+        b.p = {2, 0, 0};
+        b.yaw = .4f;
+        std::map<uint16_t, Npc> g2{{uint16_t(5), b}};  // entity 9 vanished
+        pair.push(2, std::map<uint16_t, Npc>(g2), 10.1f);
+        Npc out;
+        bool blended = pair.sample(10.15f, out, 5) && near(out.p.x, 1.f, .02f);
+        bool gone = !pair.sample(10.15f, out, 9);
+        Npc farEnt = b;
+        farEnt.p = {500, 0, 0};
+        pair.push(3, {{uint16_t(5), farEnt}}, 10.2f);
+        bool snapped = pair.sample(10.25f, out, 5) && out.p.x == 500;
+        verify(blended && gone && snapped, "NPC blending interpolates, snaps teleports and drops vanished entities");
+    }
+    {
+        // Host -> client: a late joiner receives the current world;
+        // chunks reassemble; a client never originates NPCs.
+        FakeNet n;
+        std::vector<std::unique_ptr<FakeSocket>> keep;
+        auto* hs = attach(n, keep, lanIp(10, kPort));
+        auto* cs = attach(n, keep, lanIp(20, 50001));
+        Node host, client;
+        float t = 0;
+        host.host(hs, "ROOF", t);
+        client.join(cs, hs->self, "ANA", t);
+        Avatar ha = moving(0, 0);
+        Avatar ca = moving(2, 0);
+        vector<Npc> world;
+        for (int i = 0; i < 90; i++) {
+            Npc npc;
+            npc.id = uint16_t(i);
+            npc.kind = i % 14;
+            npc.p = {float(i), 0, 0};
+            npc.speed = 5;
+            world.push_back(npc);
+        }
+        host.setNpcs(world);
+        run({&host, &client}, {&ha, &ca}, t, 1.f);
+        bool lateJoin = client.npcGeneration() > 0 && client.npcs().size() >= 80 && client.npcs().count(0) &&
+                        client.npcs().count(89);
+        Npc sampledCar;
+        bool sampled = client.sampleNpc(3, t, sampledCar) && sampledCar.kind == 3 && sampledCar.p.x == 3;
+        verify(lateJoin && sampled, "Late joiner receives the host's current NPC world, chunked and complete");
+        // A forged MSG_NPC from the client is ignored by the host.
+        client.setNpcs(world);
+        Message fake;
+        fake.type = MSG_NPC;
+        fake.from = 2;
+        fake.seq = 999;
+        fake.npcs = world;
+        cs->send(encode(fake), hs->self);
+        run({&host, &client}, {&ha, &ca}, t, .3f);
+        verify(host.npcGeneration() == 0, "Clients cannot inject NPC state into the host");
+    }
+    {
+        // Game integration: a hosting game's street reaches a bare guest
+        // node; a joining game suppresses its local street and renders
+        // the host's entities instead (protocol v4).
+        float simT = 0;
+        lan.clock = [&] { return simT; };
+        string err;
+        // Probe for a free port exactly like the real-UDP block does, then
+        // release it: the Game binds it when asked to host.
+        uint16_t sport = 47860;
+        for (uint16_t p = 47860; p < 47920; p++) {
+            auto probe = openUdp(p, err);
+            if (probe) {
+                sport = p;
+                break;
+            }
+        }
+        lan.hostPort = sport;
+        Game hostGame;
+        hostGame.reset(true);
+        bool hosted = lan.host("WORLDHOST", err);
+        auto guestSock = openUdp(0, err);
+        Node guest;
+        guest.join(guestSock.get(), {kLoopback, sport}, "GUEST", simT);
+        Input k;
+        Avatar ga;
+        auto pump2 = [&](int ticks) {
+            for (int i = 0; i < ticks; i++) {
+                simT += 1.f / 60;
+                hostGame.update(k);
+                k.consume();
+                guest.update(simT, ga, 0);
+                std::this_thread::sleep_for(std::chrono::microseconds(300));
+            }
+        };
+        for (int i = 0; i < 24 && !(guest.online() && guest.npcGeneration() > 0); i++) pump2(30);
+        bool worldArrived = guest.online() && guest.npcGeneration() > 0 && !guest.npcs().empty();
+        verify(hosted && worldArrived, "Guest of a hosting game receives its street as NPC generations");
+        // Now the guest side as a real Game: it must not stream/simulate
+        // its own city while seated, and the host's cars must appear in
+        // its pool (not hidden) after applyReplicated.
+        lan.leave();
+        guest.leave();
+        pump2(5);
+        float simT2 = 0;
+        lan.clock = [&] { return simT2; };
+        Node bareHost;
+        std::unique_ptr<Socket> hs2;
+        for (uint16_t p = sport; p < sport + 30 && !hs2; p++)
+            if ((hs2 = openUdp(p, err))) sport = p;
+        bareHost.host(hs2.get(), "BARE", simT2);
+        Game clientGame;
+        Input k2;
+        Avatar ha2 = moving(0, 0);
+        bool joined = lan.join("127.0.0.1:" + std::to_string(sport), "JOINY", err);
+        clientGame.mode = MULTIPLAYER;
+        vector<Npc> world2;
+        for (int i = 0; i < 6; i++) {
+            Npc npc;
+            npc.id = uint16_t(i);
+            npc.kind = i == 0 ? PATROL : TAXI;
+            npc.p = {float(i * 3), 0, 30};
+            npc.speed = 8;
+            npc.flags = net::NPC_OCCUPIED;
+            world2.push_back(npc);
+        }
+        bareHost.setNpcs(world2);
+        for (int i = 0; i < 240 && clientGame.mode != RIDE; i++) {
+            simT2 += 1.f / 120;
+            bareHost.update(simT2, ha2, 10.f);
+            clientGame.update(k2);
+            k2.consume();
+        }
+        for (int i = 0; i < 60; i++) {
+            simT2 += 1.f / 120;
+            bareHost.update(simT2, ha2, 10.f);
+            clientGame.update(k2);
+            k2.consume();
+        }
+        int visibleCars = 0;
+        for (auto& c : clientGame.street.cars)
+            visibleCars += !c.hidden;
+        bool applied = joined && clientGame.mode == RIDE && clientGame.replicatedWorld() && visibleCars >= 5;
+        verify(applied, "Joined game applies the host world and suppresses its own street simulation");
+        lan.clock = nullptr;
+        lan.hostPort = uint16_t(kPort);
     }
 
     // ------------------------------------------------------ real UDP sockets
