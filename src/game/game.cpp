@@ -1592,8 +1592,12 @@ float Game::supportHeight(const V& p, int& car) const {
         if (abs(dot(d, f)) > c.halfLength() + .05f || abs(dot(d, r)) > c.halfWidth() + .05f) continue;
         float roof = c.p.y + silhouetteOf(c.kind).roof;
         // Only a body at or above roof height stands on it; walking beside
-        // the car stays on the pavement.
-        if (p.y >= roof - .4f && roof > h) {
+        // the car stays on the pavement. Issue #35: a body still rising
+        // engages the roof only near the roofline (a small scramble step
+        // up), while a falling body keeps the forgiving #25 band so a
+        // jump cresting just short of the roof still lands on it.
+        float engage = roof - (ySpeed > 0 ? .3f : .4f);
+        if (p.y >= engage && roof > h) {
             h = roof;
             car = i;
         }
@@ -1630,7 +1634,11 @@ void Game::walk(const Input& in) {
     if (contact == PAVEMENT && hopBuffer > 0 && !fight.down && !fight.hurt && !fight.attack) {
 
         contact = AIR;
-        ySpeed = 5.52f;
+        // Issue #35: the old 5.52 hop crested at ~0.95 m, below every
+        // roof-engagement line, so no on-foot jump could ever reach a
+        // roof. 6.54 matches the bike/rail hops and crests at ~1.34 m,
+        // enough for ordinary car roofs (not vans/trucks).
+        ySpeed = 6.54f;
         hopBuffer = 0;
         audio.play(JUMP);
     }
@@ -1674,8 +1682,15 @@ void Game::collisions() {
         auto& c = street.cars[k];
         if (k == street.controlled || len(c.p - pose.p) > 5.4f || pose.p.y > c.p.y + 1.46f) continue;
         // Walking above a body drops onto its roof instead of being shoved off
-        // the side (#25).
-        if (walking() && (k == surf || pose.p.y >= c.p.y + silhouetteOf(c.kind).roof - .32f)) continue;
+        // the side (#25). Issue #35: a player who jumped toward the car and
+        // will crest over the roofline is not ejected sideways mid-jump
+        // either; the roof support in walk() catches them on the way over.
+        // A jump into the side that cannot clear the roof still bounces off.
+        const auto& sil = silhouetteOf(c.kind);
+        bool willClear = walking() && contact == AIR && ySpeed > 0 &&
+                         pose.p.y >= c.p.y + sil.belt - .1f &&
+                         pose.p.y + ySpeed * ySpeed / (2 * gravity) >= c.p.y + sil.roof - .32f;
+        if (walking() && (k == surf || pose.p.y >= c.p.y + sil.roof - .32f || willClear)) continue;
         V front = c.facingDir(), side = rightOf(front);
         if (c.spill && c.spill->age < .72f) continue;
         if (c.spill && walking()) continue;

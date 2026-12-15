@@ -1355,6 +1355,60 @@ int checks() {
             verify(false, "Car-surf check needs a car");
     }
 
+    // Car surfing (#35): a real on-foot jump from beside the car (not a
+    // teleport above the roof) lands the rider on it, while jumping in
+    // place beside the car does not put them on top.
+    {
+        g.reset(true);
+        k.clear();
+        g.changeTravel(ON_FOOT);
+        int car = -1;
+        for (int i = 0; i < (int)g.street.cars.size(); i++) {
+            auto& c = g.street.cars[i];
+            if (!motorbike(c.kind) && silhouetteOf(c.kind).roof <= 1.48f) {
+                car = i;
+                break;
+            }
+        }
+        if (car >= 0) {
+            auto& c = g.street.cars[car];
+            float roof = c.p.y + silhouetteOf(c.kind).roof;
+            V right = rightOf(c.facingDir());
+            c.speed = c.cruise = 0;
+            g.pose.p = c.p + right * (c.halfWidth() + .45f);
+            g.pose.p.y = floorLevel(g.pose.p);
+            g.pose.yaw = heading(-right);
+            g.velocity = {};
+            g.ySpeed = 0;
+            g.contact = PAVEMENT;
+            g.surf = -1;
+            k.held[W] = true;
+            k.tap[SPACE] = true;
+            advance(g, k, 1);
+            for (int i = 0; i < 150 && g.surf != car; i++) advance(g, k, 1);
+            k.held[W] = false;
+            advance(g, k, 30);
+            verify(g.surf == car && abs(g.pose.p.y - roof) < .12f,
+                   "On-foot jump from beside a car lands on its roof");
+            // Control: jump straight up beside the car, never moving onto
+            // it; the rider must stay on the pavement.
+            float groundY = floorLevel(g.pose.p);
+            g.pose.p = c.p + right * (c.halfWidth() + .45f);
+            g.pose.p.y = groundY;
+            g.pose.yaw = heading(-right);
+            g.velocity = {};
+            g.ySpeed = 0;
+            g.contact = PAVEMENT;
+            g.surf = -1;
+            k.clear();
+            k.tap[SPACE] = true;
+            advance(g, k, 140);
+            verify(g.surf == -1 && g.contact == PAVEMENT && abs(g.pose.p.y - groundY) < .2f,
+                   "Jumping in place beside a car stays on the ground");
+        } else
+            verify(false, "Jump-onto-car check needs a car");
+    }
+
     // Ambulances (issue #3): siren level + stealable rig.
     {
         g.reset(true);
