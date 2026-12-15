@@ -74,4 +74,12 @@ struct Pose {
     float clockHour = 8.f, sunAmt = 1.f, fogDensity = 1.f, ambient = 1.f, nightAmt = 0.f;
     V sunDir = {-.57f, .91f, .46f}, sunTint = {1.f, .94f, .82f};
     V skyZenith = {.244f, .593f, .875f}, skyHorizon = {.9f, .82f, .7f}, fogTint = {.772f, .784f, .842f};
+    // Working signal heads for this frame: position, facing (the way
+    // drivers read it), and the aspect each axis shows. Filled by
+    // Street::snapshot so replay art draws the same lights.
+    struct SignalHead {
+        V p, f;
+        int ns = 0, ew = 0;
+    };
+    vector<SignalHead> signals;
 };

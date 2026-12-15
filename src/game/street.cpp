@@ -518,10 +518,274 @@ void Street::circuit(vector<V> corners, int count, bool police) {
     }
 }
 
+namespace {
+// Signal timing (seconds). A full cycle is 2*(green+amber) ~= 26s;
+// the amber is short enough that a braking queue still clears.
+constexpr float signalGreen = 10.f, signalAmber = 3.f;
+// How far a circuit car stops before its stop line and how far ahead
+// it starts planning the stop. Cars already past the line keep going.
+constexpr float stopSetback = 5.6f, signalLookahead = 34.f;
+// Nothing may stop inside the junction box: once a car is within this
+// distance past its stop line it must clear the crossing.
+constexpr float boxClear = 14.f;
+// A car held at red this long creeps through a clear box; anything
+// worse belongs to the gridlock watchdog.
+constexpr float redWaitLimit = 22.f, lightCrawl = 1.7f;
+} // namespace
+
+void Street::buildSignals() {
+    signals.clear();
+    for (float ax : avenues)
+        for (float cz : crossStreets) {
+            Signal s;
+            s.center = {ax, 0, cz};
+            s.phase = (int(signals.size()) & 1);
+            s.clock = (signals.size() % 5) * 3.1f;
+            signals.push_back(std::move(s));
+        }
+    // Attach every approach of every circuit that crosses the grid.
+    // Points that sit on a crossing street or avenue are approached
+    // head-on only by circuits running along that street, so a stop is
+    // recorded for each circuit point near the intersection centre.
+    for (int t = 0; t < (int)routes.size(); t++) {
+        const auto& path = routes[t];
+        // The long river-crossing connector runs on the bridge deck and
+        // through town; stop-and-go signals would back a queue onto the
+        // span, so only compact downtown loops are signalised.
+        float loX = 1e6f, hiX = -1e6f;
+        for (auto& pt : path.path) {
+            loX = min(loX, pt.x);
+            hiX = max(hiX, pt.x);
+        }
+        if (hiX - loX > 400.f) continue;
+        for (auto& s : signals) {
+            float at = path.closest(s.center);
+            V on = path.point(at);
+            if (len(on - s.center) > 9.f) continue;
+            V travel = unit(path.point(at + 2.f) - path.point(at - 2.f));
+            int axis = abs(travel.z) > abs(travel.x) ? 0 : 1; // NS vs EW
+            float stop = at - stopSetback;
+            if (stop < 0) stop += path.length;
+            s.stops.push_back({t, stop, axis, at});
+        }
+    }
+    // Drop signals nothing approaches (keeps the head count honest).
+    vector<Signal> kept;
+    for (auto& s : signals)
+        if (s.stops.size() >= 2) kept.push_back(std::move(s));
+    signals = std::move(kept);
+}
+
+int Street::signalAt(const Signal& s, int axis) const {
+    bool greenNow = (s.phase == 0) == (axis == 0);
+    float cycle = 2 * (signalGreen + signalAmber);
+    float t = fmodf(s.clock, cycle);
+    if (!greenNow) t = fmodf(t + signalGreen + signalAmber, cycle);
+    if (t < signalGreen) return 2;
+    if (t < signalGreen + signalAmber) return 1;
+    return 0;
+}
+
+void Street::trafficSignal(Vehicle& c, int index, float& desired) {
+    if (c.track < 0 || c.chasing) return;
+    // Patrols run the lights too, but only their circuit cars obey.
+    bool held = false;
+    for (const auto& s : signals) {
+        if (len(s.center - c.p) > 90.f) continue;
+        for (const auto& stop : s.stops) {
+            if (stop.track != c.track) continue;
+            const auto& path = routes[c.track];
+            float ahead = stop.dist - c.dist;
+            if (ahead < 0) ahead += path.length; // wrapped stop line
+            // Inside the box (just crossed the line, 'ahead' wrapped to
+            // near the full lap): keep clearing the junction whatever
+            // the aspect. Stopping mid-crossing is what locks the grid.
+            if (ahead > path.length - boxClear) {
+                // Stopped inside the box? You have priority; clear it
+                // at crawl speed (cross traffic yields to you via the
+                // forecast tie-break). Waiting in the box is never legal.
+                if (c.speed < .4f) {
+                    c.redWait += step;
+                    desired = min(desired, lightCrawl + min(2.f, c.redWait * .4f));
+                    c.stopLight = max(c.stopLight, .4f);
+                } else {
+                    c.redWait = 0;
+                }
+                held = true;
+                continue;
+            }
+            bool green = signalAt(s, stop.axis) == 2;
+            if (ahead > signalLookahead) continue;
+            // Enter-on-green discipline: don't enter a green box you
+            // cannot clear. The test below catches the queued ones.
+            if (green && ahead > 16.f) continue;
+            if (ahead < 2.2f && c.speed > 3.5f) continue; // committed
+            // The box ahead is occupied: no entering it on any aspect
+            // (green included), or cross traffic locks around the
+            // stopped car. Hold at the line until it clears — the
+            // exit-block test real controllers use at gridlock.
+            // Only cars actually *inside the box* (within the crossing
+            // square) count; a car stopped at its own line on the far
+            // side must not hold this approach hostage.
+            if (index >= 0 && ahead < 16.f) {
+                bool blocked = false;
+                vehicles.around(s.center, 13.f, [&](int k) {
+                    if (k == index) return;
+                    const auto& o = cars[k];
+                    if (o.track < 0 && k != controlled && !o.occupied()) return;
+                    V d = o.p - s.center;
+                    if (abs(d.x) < 10.5f && abs(d.z) < 10.5f) {
+                        // Inside the square. A moving car (or one past
+                        // its own line, clearing) is on its way out and
+                        // does not block. A car stopped inside with
+                        // redWait running *does* — and crucially the
+                        // deadlock creep gives it the highest priority.
+                        if (o.speed > 1.2f) blocked = true;
+                        else if (o.redWait > 0) blocked = true;
+                        else if (o.redWait <= 0 && o.track >= 0) {
+                            // Stopped inside without a wait running:
+                            // it is queued behind something; hold.
+                            blocked = true;
+                        }
+                    }
+                });
+                if (blocked) {
+                    held = true;
+                    if (c.speed < .4f && ahead < 9.f) c.redWait += step;
+                    else if (c.speed >= .4f) c.redWait = 0;
+                    float room = max(0.f, ahead - 3.2f);
+                    desired = min(desired, sqrtf(2.f * 3.1f * room));
+                    if (ahead < 6.f && c.speed < 1.f) c.stopLight = max(c.stopLight, .5f);
+                    return;
+                }
+            }
+            if (green) continue; // green and clear: roll on
+            held = true;
+            if (c.speed < .4f && ahead < 9.f) {
+                c.redWait += step;
+                if (c.redWait > redWaitLimit) {
+                    // Held past a full cycle: creep once through a
+                    // clear box instead of sitting at red forever. The
+                    // forecast brake still stops us for cross traffic.
+                    desired = min(desired, lightCrawl);
+                    c.stopLight = max(c.stopLight, .4f);
+                    return;
+                }
+            } else {
+                c.redWait = 0;
+            }
+            // Comfortable-decay braking curve into the stop line.
+            float room = max(0.f, ahead - 3.2f);
+            desired = min(desired, sqrtf(2.f * 3.1f * room));
+            if (ahead < 6.f && c.speed < 1.f) c.stopLight = max(c.stopLight, .5f);
+            return;
+        }
+    }
+    if (!held) c.redWait = 0;
+}
+
+void Street::relieveGridlock(const Pose& player) {
+    constexpr float jamLimit = 18.f;      // s effectively stationary
+    constexpr float moveEpsilon = 3.2f;   // m travelled to count as free
+    constexpr float despawnRange = 240.f; // never vanish in the player's face
+    for (int i = 0; i < (int)cars.size(); i++) {
+        auto& c = cars[i];
+        if (i == controlled || c.track < 0 || c.chasing || c.medic >= 0 ||
+            c.occupied() == false || c.stolen || c.officer >= 0 || c.merge >= 0)
+            continue;
+        if (!c.jamAnchored) {
+            c.jamAnchor = c.p;
+            c.jamTime = 0;
+            c.jamAnchored = true;
+            continue;
+        }
+        // Waiting at a red light (or creeping through one) is legal;
+        // it must not count toward the gridlock timeout — unless the
+        // car is stopped inside a signalised square, where stillness
+        // blocks every approach and priority must break the tie.
+        bool inBox = false;
+        if (c.speed < .6f) {
+            for (const auto& s : signals) {
+                if (len(s.center - c.p) > 24.f) continue;
+                V d = c.p - s.center;
+                if (abs(d.x) < 10.5f && abs(d.z) < 10.5f) inBox = true;
+            }
+        }
+        if (inBox) {
+            const auto& path = routes[c.track];
+            float at = c.dist + 2.2f;
+            if (at > path.length) at -= path.length;
+            V spot = path.point(at);
+            if (!solidCar(spot, c.yaw)) {
+                c.dist = at;
+                c.speed = max(c.speed, 1.4f);
+                c.place(path);
+            }
+            c.jamAnchor = c.p;
+            c.jamTime = 0;
+            c.redWait = min(c.redWait, 1.f);
+            continue;
+        }
+        if (c.redWait > 0) {
+            c.jamAnchor = c.p;
+            c.jamTime = 0;
+            continue;
+        }
+        if (len(c.p - c.jamAnchor) > moveEpsilon) {
+            c.jamAnchor = c.p;
+            c.jamTime = 0;
+            continue;
+        }
+        c.jamTime += step;
+        if (c.jamTime < jamLimit) continue;
+        // Stuck solid. Try to pop the car onto a clear stretch of its
+        // own circuit, out of everyone's sight near the player.
+        const auto& path = routes[c.track];
+        bool moved = false;
+        for (int tryN = 0; tryN < 24 && !moved; tryN++) {
+            float at = fmodf(c.dist + path.length * (.3f + .29f * tryN), path.length);
+            V spot = path.point(at);
+            if (len(spot - player.p) < despawnRange) continue;
+            if (solidCar(spot, heading(path.point(at + 1.f) - path.point(at - 1.f)))) continue;
+            bool nearCar = false;
+            vehicles.around(spot, 12.f, [&](int k) {
+                if (k != i && len(cars[k].p - spot) < 8.5f) nearCar = true;
+            });
+            if (nearCar) continue;
+            c.dist = at;
+            c.speed = max(c.speed, 2.f);
+            c.rig.laneOffset = {};
+            c.place(path);
+            c.jamAnchor = c.p;
+            c.jamTime = 0;
+            moved = true;
+        }
+        if (moved) continue;
+        // Nowhere clear to go: if it is far from the player, just take
+        // it off the road; the streamer will respawn traffic here.
+        if (len(c.p - player.p) > despawnRange && c.track >= city.first) {
+            c.track = -1;
+            c.speed = c.cruise = 0;
+            c.p = {c.p.x, -60.f, c.p.z};
+            c.jamAnchored = false;
+            c.jamTime = 0;
+        } else {
+            // Jammed in front of the player with no exit: creep the
+            // most patient car forward a car length rather than
+            // leaving a statue. crawlTime is honoured by anticipateTurns.
+            if (i < (int)forecast.size()) forecast[i].crawlTime = 1.2f;
+            c.jamTime = 0;
+            c.jamAnchor = c.p;
+        }
+    }
+}
+
 void Street::start() {
     controlled = -1;
     cars.clear();
     routes.clear();
+    signals.clear();
+    signalClock = 0;
     people.clear();
     hornDelay = 0;
     vehicles.links.clear();
@@ -565,6 +829,7 @@ void Street::start() {
     footpath({-6.65f, 0, -39}, {-6.65f, 0, 24}, 4);
     for (int i : {-1, 1}) footpath({-302, 0, crossing + 8.64f * i}, {-103, 0, crossing + 8.64f * i}, 4);
     // A continuous two-way connection between the two street grids.
+    // (Length > 1400m, so buildSignals leaves this connector unsignalised.)
     circuit({{-445, 0, 31.36f}, {-445, 0, 36.64f}, {104, 0, 36.64f}, {104, 0, 31.36f}}, 15, true);
     auto loop = [&](float a, float b, float u, float v, int count, bool reverse, bool cop) {
         float t = reverse ? -2.54f : 2.54f;
@@ -580,6 +845,7 @@ void Street::start() {
     loop(-464, -320, -108, 102, 10, true, true);
     loop(-395, -320, -54, 102, 6, false, true);
     loop(-464, -320, -54, 34, 6, false, false);
+    buildSignals();
 }
 
 bool Street::walkClear(V p, float clearance, bool indexed) const {
@@ -714,6 +980,22 @@ bool Street::dispatchOnFoot(int carIndex, V target) {
 
 void Street::snapshot(Pose& p) const {
     p.scene.clear();
+    p.signals.clear();
+    if (!signals.empty()) {
+        // One head per approach, on the corner the driver reads it from:
+        // far-right at each stop line, facing back along the travel axis.
+        for (const auto& s : signals) {
+            for (const auto& stop : s.stops) {
+                V on = routes[stop.track].point(stop.dist + stopSetback);
+                V travel = unit(routes[stop.track].point(stop.dist + stopSetback + 2.f) -
+                                 routes[stop.track].point(stop.dist + stopSetback - 2.f));
+                V corner = on - travel * (stopSetback + 2.2f) + rightOf(travel) * 9.4f;
+                corner.y = floorLevel(corner);
+                if (len(corner - p.p) > 170.f) continue;
+                p.signals.push_back({corner, -travel, signalAt(s, 0), signalAt(s, 1)});
+            }
+        }
+    }
     for (int i = 0; i < (int)cars.size(); i++) {
         auto& c = cars[i];
         if (c.hidden || controlled == i || len(c.p - p.p) > 157) continue;
@@ -1117,11 +1399,45 @@ void Street::anticipateTurns() {
             continue;
         }
         a.allowed = c.cruise;
+        // A car lawfully held at a red keeps accumulating pause, but
+        // the creep that pause eventually grants is gated below on
+        // signal state; keeping the counter running lets two cars
+        // stopped in each other's way resolve by priority instead of
+        // freezing forever.
         a.pause = c.speed < .2f ? a.pause + .065f : 0;
         a.crawlTime = max(0.f, a.crawlTime - .065f);
         a.line[0] = c.p;
         auto& path = routes[c.track];
         for (int j = 1; j < 15; j++) a.line[j] = path.point(c.dist + j * 1.36f) + c.rig.laneOffset;
+        // Signal queues: a car stopped (or stopping) at a red line
+        // holds its forecast at the stop line, so followers behind it
+        // queue behind the line instead of nose-to-tail into the box.
+        for (const auto& s : signals) {
+            bool clear = true;
+            for (const auto& stop : s.stops) {
+                if (stop.track != c.track) continue;
+                float ahead = stop.dist - c.dist;
+                if (ahead < 0) ahead += path.length;
+                if (ahead > path.length - boxClear) continue; // clearing
+                if (ahead > 30.f) continue;
+                // Red and the queue ahead is stationary: freeze here.
+                if (signalAt(s, stop.axis) != 2) {
+                    bool queued = c.speed < .5f && ahead < 14.f;
+                    if (queued) {
+                        // Hold back at (not past) the stop line: the
+                        // forecast points stay on the true future path
+                        // so the pairwise test still sees real spacing,
+                        // but nobody rolls into the box ahead of us.
+                        float hold = c.dist + ahead;
+                        for (int j = 1; j < 15; j++)
+                            a.line[j] = path.point(min(path.length - .01f, hold - 5.5f + j * .4f));
+                        clear = false;
+                    }
+                }
+                break;
+            }
+            if (!clear) break;
+        }
     }
     for (int i = 0; i < (int)cars.size(); i++) {
         const auto& c = cars[i];
@@ -1168,7 +1484,19 @@ void Street::anticipateTurns() {
     // Pedestrian, crash and player braking still take precedence.
     for (int i = 0; i < (int)cars.size(); ++i) {
         auto& a = forecast[i];
+        // A car held at a red belongs to its phase, not the deadlock
+        // creep — unless it is inside the box, where stillness blocks
+        // everyone and priority must break the tie.
         if (cars[i].track < city.first || a.waiting < 0 || a.pause < 1.25f) continue;
+        if (cars[i].redWait > 0) {
+            bool insideBox = false;
+            for (const auto& s : signals) {
+                if (len(s.center - cars[i].p) > 24.f) continue;
+                V d = cars[i].p - s.center;
+                if (abs(d.x) < 10.5f && abs(d.z) < 10.5f) insideBox = true;
+            }
+            if (!insideBox) continue;
+        }
         int k = i, best = -1;
         float space = -1;
         for (int count = 0; count < StreetLife::drivers; ++count) {
@@ -1192,8 +1520,36 @@ void Street::anticipateTurns() {
             }
         }
     }
-    for (auto& a : forecast)
-        if (a.crawlTime > 0) a.allowed = max(a.allowed, 1.94f);
+    for (int i = 0; i < (int)forecast.size(); i++) {
+        auto& a = forecast[i];
+        // Signal-held cars keep their stop until their creep window
+        // (redWait past the limit, set in trafficSignal) opens.
+        if (a.crawlTime > 0 && cars[i].redWait <= 0) a.allowed = max(a.allowed, 1.94f);
+    }
+    // Signal queues, pass 2: nobody may roll up behind a red-held car
+    // past its nose. A stopped car at a stop line caps every follower
+    // behind it at the queue tail.
+    for (int i = 0; i < (int)cars.size(); i++) {
+        const auto& c = cars[i];
+        if (c.track < city.first || c.speed > .6f || c.redWait <= 0) continue;
+        auto& a = forecast[i];
+        vehicles.around(c.p, 26.f, [&](int k) {
+            if (k == i || cars[k].track < city.first || cars[k].redWait > 0) return;
+            const auto& b = cars[k];
+            auto& q = forecast[k];
+            V gap = b.p - c.p;
+            if (dot(gap, gap) > 26.f * 26.f) return;
+            if (dot(c.facingDir(), b.facingDir()) < .84f) return; // same direction only
+            float along = dot(gap, c.facingDir());
+            if (along > -26.f && along < -3.8f) {
+                float cap = max(0.f, (abs(along) - 5.2f) * 1.1f);
+                if (cap < q.allowed) {
+                    q.allowed = cap;
+                    q.waiting = i;
+                }
+            }
+        });
+    }
 }
 
 void Street::traffic(const Pose& player) {
@@ -1226,7 +1582,10 @@ void Street::traffic(const Pose& player) {
         const Vehicle& c = cars[w.driverOf];
         if (len((w.p - c.p).flat()) > 40.f) scheduleTow(w.driverOf);
     }
+    signalClock += step;
+    for (auto& s : signals) s.clock += step;
     mergePatrol(player.p);
+    relieveGridlock(player);
     for (int k = 0; k < (int)cars.size(); ++k) {
         auto& c = cars[k];
         if (controlled == k) continue;
@@ -1298,6 +1657,7 @@ void Street::traffic(const Pose& player) {
             } else
                 c.stuck = 0;
         }
+        trafficSignal(c, i, desired);
         if (c.caution > 0) {
             c.caution = max(0.f, c.caution - step);
             V d = c.hazard - c.p;
@@ -1324,6 +1684,20 @@ void Street::traffic(const Pose& player) {
         });
         if (desired < c.speed - 1.55f) c.stopLight = max(c.stopLight, .36f);
         if (c.brake > 0) desired = 0;
+        // In-box priority, applied last so the caution/pedestrian
+        // clamps above cannot silently veto it: a car stopped inside
+        // a signalised square creeps clear along its route. Applies
+        // to every circuit car (downtown fixed circuits live below
+        // city.first). Crash braking (c.brake) still wins.
+        if (c.track >= 0 && c.speed < .6f && c.brake <= 0) {
+            for (const auto& s : signals) {
+                if (len(s.center - c.p) > 24.f) continue;
+                V d = c.p - s.center;
+                if (abs(d.x) < 10.5f && abs(d.z) < 10.5f) {
+                    desired = max(desired, 1.1f + min(1.6f, c.redWait * .25f));
+                }
+            }
+        }
         c.speed += limit(desired - c.speed, -15 * step, 4 * step);
         c.dist += c.speed * step;
         c.wheel += c.speed * step / (motorbike(c.kind) ? motoRadius : .348f);

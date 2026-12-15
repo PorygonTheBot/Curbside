@@ -17,6 +17,36 @@ struct Street {
     vector<Vehicle> cars;
     vector<Circuit> routes;
     vector<Civilian> people;
+    // Signalised intersections on the downtown avenues x cross-streets grid.
+    // Each phase alternates which crossing movement has green; the same
+    // clock drives the lamp heads and the cars' stop lines, so what you
+    // see is what they obey.
+    struct Signal {
+        V center;
+        // Stop-line distance along each circuit that serves this
+        // intersection, in approach order. A car stops this far before
+        // the stop line; axis = 0 (NS avenues) or 1 (EW cross streets).
+        struct Stop {
+            int track;
+            float dist;
+            int axis;
+            float cross; // un-setback distance: where the box centre is
+        };
+        vector<Stop> stops;
+        int phase = 0; // 0: NS green, 1: EW green
+        float clock = 0;
+    };
+    vector<Signal> signals;
+    float signalClock = 0;
+    void buildSignals();
+    // 0 = red, 1 = amber, 2 = green for an axis (0 NS, 1 EW) right now.
+    int signalAt(const Signal& s, int axis) const;
+    // Per-vehicle stop-line check used by traffic(); clamps 'desired'.
+    void trafficSignal(Vehicle& c, int index, float& desired);
+    // Watchdog: a car that has barely moved for a long stretch is
+    // relocated to a clear part of its circuit (or, when the circuit
+    // itself is hopeless, despawned) so a jam cannot lock up forever.
+    void relieveGridlock(const Pose& player);
     int controlled = -1;
     // Rebuild once per simulation step. Only check adjacent bins for car and
     // pedestrian interactions. Slots store stable indices, never pointers.
