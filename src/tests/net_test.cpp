@@ -926,6 +926,46 @@ void netChecks(const std::function<void(bool, const char*)>& verify) {
             if (e.ghost) ghost = &e;
         verify(ghost && len(ghost->p - ga.p) < .5f && ghost->ghost->travel == SKATE && near(ghost->ghost->spin, 1.2f, .05f),
                "Remote player is added to the scene with their ride and trick pose");
+        // Issue #34: the guest climbs into the host's car. A passenger
+        // broadcasts the DRIVER travel kind with AV_PASSENGER; on the
+        // driver's screen that must yield a seated ghost (seatDriver set)
+        // and NO second vehicle extra — the host drives the one car.
+        {
+            ga.travel = DRIVER;
+            ga.flags = AV_PASSENGER;
+            ga.seat = 1;  // host slot
+            ga.vehicleType = TAXI;
+            ga.p = g.pose.p + V(4, 0, 0);  // advisory; host is the authority
+            pump(30);
+            const Extra* pax = nullptr;
+            int paxVehicles = 0;
+            for (auto& e : g.pose.scene) {
+                if (e.id == 70002) pax = &e;  // 70000 + guest slot 2
+                if (!e.ghost && e.id >= 70000 && e.kind >= 0) paxVehicles++;
+            }
+            bool seatedGhost = pax && pax->ghost && pax->ghost->seatDriver == 1 && pax->ghost->seatKind == 1 &&
+                               pax->ghost->travel == ON_FOOT && pax->ghost->speed == 0;
+            verify(seatedGhost && paxVehicles == 0,
+                   "Passenger in driver's car draws seated with no second car (#34)");
+            // A pillion likewise: MOTO ghost flagged seatKind 2, no vehicle.
+            ga.travel = MOTO;
+            ga.vehicleType = CRUISER;
+            pump(30);
+            pax = nullptr;
+            paxVehicles = 0;
+            for (auto& e : g.pose.scene) {
+                if (e.id == 70002) pax = &e;
+                if (!e.ghost && e.id >= 70000 && e.kind >= 0) paxVehicles++;
+            }
+            bool pillion = pax && pax->ghost && pax->ghost->seatDriver == 1 && pax->ghost->seatKind == 2 &&
+                           pax->ghost->travel == MOTO;
+            verify(pillion && paxVehicles == 0, "Passenger on driver's motorcycle draws as pillion with no second bike (#34)");
+            ga.travel = SKATE;
+            ga.flags = 0;
+            ga.seat = 0;
+            ga.vehicleType = 0;
+            pump(30);
+        }
         Avatar hostSeen;
         verify(guest.sample(1, simT, hostSeen) && len(hostSeen.p - g.pose.p) < .5f && hostSeen.travel == g.pose.travel,
                "Guest sees the hosting player's live position and ride");
