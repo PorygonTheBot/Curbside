@@ -46,9 +46,14 @@ int launchCheck(WindowGL& app) {
     while (app.running && drawn < frames) {
         app.pump(keys);
         if (!app.running) break;
-        // Render only: no swap, so the check cannot wait on a display that a
-        // headless CI machine never draws. The event pump is what matters.
+        // The event pump is what matters. macOS hidden windows present with a
+        // zero swap interval, so exercising swap there catches missing
+        // AppKit selectors (the swapBuffers launch crash of 2.1.1) without
+        // waiting on a display that a headless CI machine never draws.
         renderFrame(game, app, keys);
+#if defined(__APPLE__)
+        app.swap();
+#endif
         ++drawn;
         printf("launch check frame %d\n", drawn);
         fflush(stdout);

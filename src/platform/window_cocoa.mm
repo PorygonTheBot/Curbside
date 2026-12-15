@@ -372,7 +372,7 @@ void WindowGL::pump(Input& in) {
 }
 
 void WindowGL::swap() {
-    [(NSOpenGLContext*)glCtx swapBuffers];
+    [(NSOpenGLContext*)glCtx flushBuffer];
 }
 
 WindowGL::~WindowGL() {
