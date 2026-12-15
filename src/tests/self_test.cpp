@@ -1865,6 +1865,77 @@ int checks() {
         }
     }
 
+    // NPC headlights (#34): a driven car and a ridden motorcycle carry
+    // lit beams in the snapshot; driverless and spilled ones stay dark.
+    {
+        g.reset(true);
+        k.clear();
+        // Place one driven car and one ridden motorcycle in snapshot
+        // range of the freshly reset player, and one parked car.
+        int carIdx = -1, motoIdx = -1, parkedIdx = -1;
+        for (int i = 0; i < (int)g.street.cars.size() && (carIdx < 0 || motoIdx < 0 || parkedIdx < 0); i++) {
+            auto& c = g.street.cars[i];
+            if (i == g.street.controlled || c.kind == AMBULANCE) continue;
+            if (motorbike(c.kind)) {
+                if (motoIdx >= 0) continue;
+                motoIdx = i;
+                c.p = g.pose.p + V(8.f, 0, 0);
+                c.p.y = floorLevel(c.p);
+                c.yaw = g.pose.yaw;
+                c.driven = true;
+                c.track = 0;
+                c.chasing = false;
+                c.merge = -1;
+                c.medic = -1;
+                c.spill.reset();
+                c.fallen.reset();
+                c.stolen = false;
+            } else if (carIdx < 0) {
+                carIdx = i;
+                c.p = g.pose.p + V(-8.f, 0, 0);
+                c.p.y = floorLevel(c.p);
+                c.yaw = g.pose.yaw;
+                c.driven = true;
+                c.track = 0;
+                c.chasing = false;
+                c.merge = -1;
+                c.medic = -1;
+                c.fallen.reset();
+                c.spill.reset();
+                c.stolen = false;
+            } else if (parkedIdx < 0) {
+                parkedIdx = i;
+                c.p = g.pose.p + V(0, 0, -8.f);
+                c.p.y = floorLevel(c.p);
+                c.yaw = g.pose.yaw;
+                c.driven = false;
+                c.track = -1;
+                c.chasing = false;
+                c.merge = -1;
+                c.medic = -1;
+                c.fallen.reset();
+                c.spill.reset();
+                c.stolen = false;
+            }
+        }
+        auto sceneLit = [&](int idx, int kind) {
+            g.street.snapshot(g.pose);
+            for (const auto& e : g.pose.scene)
+                if (e.id == idx && e.kind == kind) return e.lightsOn;
+            return false;
+        };
+        bool carLit = carIdx >= 0 && sceneLit(carIdx, g.street.cars[carIdx].kind);
+        bool parkedDark = parkedIdx < 0 || !sceneLit(parkedIdx, g.street.cars[parkedIdx].kind);
+        bool motoLit = motoIdx >= 0 && sceneLit(motoIdx, g.street.cars[motoIdx].kind);
+        bool motoDarkWhenSpilled = motoIdx < 0;
+        if (motoIdx >= 0) {
+            g.spillBike(motoIdx, V(1, 2, 0), false);
+            motoDarkWhenSpilled = !sceneLit(motoIdx, g.street.cars[motoIdx].kind);
+        }
+        verify(carLit && parkedDark, "Driven traffic cars carry lit headlights, parked ones do not");
+        verify(motoLit && motoDarkWhenSpilled, "Ridden motorcycles light up, spilled ones go dark");
+    }
+
     // Memory watchdog units (issue #11): getrusage reports bytes on macOS
     // and KiB on Linux; peakMemoryKiB must normalise. The 3 GiB watchdog
     // limit is 3,145,728 KiB; a real process is far below 1 GiB in KiB.

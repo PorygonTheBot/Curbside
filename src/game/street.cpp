@@ -735,6 +735,9 @@ void Street::snapshot(Pose& p) const {
                            c.fallen});
         p.scene.back().swat = c.swat;
         p.scene.back().paint = c.swat ? kSwatPaint : c.paint;
+        // Headlights burn only while someone is driving: parked, towed
+        // and driverless cars stay dark, spilled motorcycles included.
+        p.scene.back().lightsOn = c.occupied() && !c.fallen && !c.spill;
     }
     for (auto& w : people)
         if (!w.hidden && w.mode != SEATED && len(w.p - p.p) < 58) {

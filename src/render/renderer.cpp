@@ -255,6 +255,54 @@ void Renderer::render(Camera cam, const Pose& pose, int w, int h, float shift, f
         uniform("carPos", pose.p);
         uniform("carDir", forward(pose.yaw));
         uniform("carAmt", (pose.travel == DRIVER || pose.travel == MOTO) ? 1.f : 0.f);
+        // Nearest lit traffic (#34): cars and motorcycles with a driver
+        // at the wheel throw the same cone as the player's vehicle, so
+        // their beams wash the road and anything in front of them.
+        // Motorcycles get a shorter, dimmer beam from the front fork.
+        {
+            constexpr int kBeams = 12;
+            float beamPos[48] = {};
+            float beamDir[48] = {};
+            float beamDist[kBeams];
+            for (int i = 0; i < kBeams; i++) beamDist[i] = 1e9f;
+            int beamCount = 0;
+            for (const auto& e : pose.scene) {
+                if (!e.lightsOn || e.kind < 0) continue;
+                float d = len((e.p - pose.p).flat());
+                if (d > 70.f) continue;
+                bool moto = motorbike(e.kind);
+                V f = forward(e.yaw);
+                V origin = e.p + f * (moto ? .8f : 1.9f) + Y * (moto ? .95f : .68f);
+                float range = moto ? 16.f : 28.f;
+                float strength = moto ? .55f : 1.f;
+                for (int i = 0; i < kBeams; i++) {
+                    if (d >= beamDist[i]) continue;
+                    for (int k = kBeams - 1; k > i; k--) {
+                        beamDist[k] = beamDist[k - 1];
+                        for (int c = 0; c < 4; c++) {
+                            beamPos[k * 4 + c] = beamPos[(k - 1) * 4 + c];
+                            beamDir[k * 4 + c] = beamDir[(k - 1) * 4 + c];
+                        }
+                    }
+                    beamDist[i] = d;
+                    beamPos[i * 4 + 0] = origin.x;
+                    beamPos[i * 4 + 1] = origin.y;
+                    beamPos[i * 4 + 2] = origin.z;
+                    beamPos[i * 4 + 3] = strength;
+                    beamDir[i * 4 + 0] = f.x;
+                    beamDir[i * 4 + 1] = f.y;
+                    beamDir[i * 4 + 2] = f.z;
+                    beamDir[i * 4 + 3] = range;
+                    beamCount = min(kBeams, beamCount + 1);
+                    break;
+                }
+            }
+            glUniform1i(loc("beamCount"), beamCount);
+            if (beamCount) {
+                glUniform4fv(loc("beamPos"), beamCount, beamPos);
+                glUniform4fv(loc("beamDir"), beamCount, beamDir);
+            }
+        }
         bindTex("noiseTex", 0, noise);
         bindTex("lightTex", 1, sunlight.depth);
         bindTex("motionTex", 2, local.depth);

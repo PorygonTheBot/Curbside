@@ -2183,6 +2183,7 @@ void Game::appendRemotePlayers(Pose& out) const {
             e.paint = a.paint % max(1, paintChoices(a.vehicleType));
             e.wheel = a.wheel;
             e.action = (a.flags & net::AV_BRAKING) ? -1.f : 0.f;
+            e.lightsOn = true;  // a peer at the wheel drives with lights on
             out.scene.push_back(e);
             continue;
         }

@@ -54,6 +54,11 @@ uniform vec3 carPos,carDir;
 uniform float carAmt;
 uniform vec4 lampPos[8];
 uniform int lampCount;
+// NPC headlights: position, forward direction packed as a second vec4,
+// and (range, strength) in the direction's w. Nearest few vehicles only.
+uniform vec4 beamPos[12];
+uniform vec4 beamDir[12];
+uniform int beamCount;
 uniform mat4 lightVP,motionVP,reflectVP;
 uniform sampler2DShadow lightTex,motionTex;
 uniform sampler2D noiseTex,mirrorTex;
@@ -249,6 +254,22 @@ void main(){
         float sideLen=length(ch-carDir*along);
         float beam=sat(1.-sideLen/(.72+along*.3))*step(0.,along)*sat(1.-along/28.);
         light+=vec3(.98,.95,.86)*beam*(.85*carAmt)*(.22+.78*nightAmt);
+    }
+    // Traffic and motorcycles throw the same cone (#34): it falls on the
+    // road and on whatever stands in front of the vehicle.
+    {
+        float beamAmt=.22+.78*nightAmt;
+        for(int i=0;i<12;i++){
+            if(i>=beamCount)break;
+            vec3 dir=beamDir[i].xyz;
+            vec3 ch=p-beamPos[i].xyz;
+            float along=dot(ch,dir);
+            float range=beamDir[i].w;
+            if(along<0.||along>range)continue;
+            float sideLen=length(ch-dir*along);
+            float beam=sat(1.-sideLen/(.72+along*.3))*sat(1.-along/range);
+            light+=vec3(.98,.95,.86)*beam*(.8*beamPos[i].w)*beamAmt;
+        }
     }
     if(mat==15)light+=.09;
     vec3 rgb=c*light+spec*vec3(1.,.9,.69)*sh+vec3(.112,.138,.16)*fres*(gloss+.115);

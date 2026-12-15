@@ -72,6 +72,11 @@ struct Extra {
     bool swat = false;
     bool thug = false;
     int paint = 0;
+    // True while a driver (or a LAN peer) has this vehicle's lights on.
+    // Parked, towed and spilled vehicles leave them off. The renderer
+    // turns this into a headlight cone; it rides the replay tape with
+    // the rest of the snapshot.
+    bool lightsOn = false;
     // LAN multiplayer (issue #6): a remote player's full pose, drawn like
     // the local rider; helmet holds their slot, action their BMX frame.
     std::shared_ptr<const Pose> ghost{};
