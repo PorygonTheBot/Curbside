@@ -1554,11 +1554,19 @@ void Game::brawl(const Input& in) {
                     audio.play(THUD);
                     me.hurt = .294f;
                     me.attack = 0;
-                    me.invulnerable = .42f;
+                    // Issue #33: the stagger after a landed punch is what breaks
+                    // a punch chain. It used to be a flat .42 s, shorter than the
+                    // attacker's 1.26 s recovery, so a thug could keep you pinned
+                    // hit-after-hit while you could never act. Now the player
+                    // gets a clear window, and repeated hits in one beating
+                    // (me.quiet still running) extend it further.
+                    float stagger = me.quiet > 0 ? .95f : .68f;
+                    me.invulnerable = stagger;
                     me.quiet = 3.4f;
                     me.focus = 2.42f;
                     me.health = max(0.f, me.health - 23.f);
                     velocity += dir * 3.62f;
+                    w.impulse = -dir * 2.4f;  // attacker recoils a step: no corner pinning
                     if (me.health <= 0) {
                         bail(dir * 4.6f, dir, 4.6f);
                         say("DOWN   /   GETTING BACK UP", 1.65f);
@@ -3136,7 +3144,7 @@ void Game::update(const Input& in) {
             if (len((w.p - pose.p).flat()) < 1.6f && abs(w.p.y - pose.p.y) < 1.4f) {
                 V dir = unit((pose.p - w.p).flat());
                 w.aggro = 6.f;
-                w.thugCool = 9.f;
+                w.thugCool = 14.f;  // #33: breather before this thug menaces again
                 bail(dir * 3.4f, -dir, 3.4f);
                 say("THUG   /   STOPPED!", 1.6f);
                 break;

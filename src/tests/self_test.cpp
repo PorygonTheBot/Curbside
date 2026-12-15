@@ -1737,6 +1737,32 @@ int checks() {
         thug.health = 100;
         advance(g, k, 30);
         verify(thug.aggro > 0 || thug.fall > 0, "Thug engages the player on foot");
+        // Issue #33: no punch stunlock. Let the thug land hits on a passive
+        // player, then teleport him away and back: his swing cadence plus the
+        // player's post-hit stagger must leave a window where the player is
+        // actionable (not hurt, not down, invulnerability expired) — and the
+        // stagger window itself must be at least .6 s so hits cannot chain.
+        bool sawStagger = false, sawActableGap = false;
+        for (int i = 0; i < 1200; i++) {
+            if (g.fight.invulnerable >= .6f) sawStagger = true;
+            if (sawStagger && g.fight.invulnerable <= 0.f && g.fight.hurt <= 0.f &&
+                g.fight.down <= 0.f && !g.pose.skeleton) {
+                sawActableGap = true;
+                break;
+            }
+            advance(g, k, 1);
+            // Keep the thug in punching range but not glued: a step in every
+            // half second mimics a pursuer without face-hugging the physics.
+            if (i % 30 == 29) {
+                thug.p = g.pose.p + forward(g.pose.yaw) * 1.1f;
+                thug.p.y = floorLevel(thug.p);
+                thug.aggro = max(thug.aggro, 3.f);
+                thug.delay = 0;
+            }
+            if (g.fight.health < 40.f) break;  // beaten down already ends the test
+        }
+        verify(sawStagger && sawActableGap,
+               "A landed punch staggers the player, then leaves an actionable gap (no stunlock, #33)");
     }
 
     // Subway + road rage (issue #5).

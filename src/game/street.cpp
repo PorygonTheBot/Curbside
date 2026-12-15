@@ -259,7 +259,9 @@ void Street::streamCity(V p) {
                     }
                     auto& w = people[id];
                     w = Civilian{};
-                    if ((city.next() % 23) == 0) w.thug = true;
+                    // Issue #33: thugs were 1-in-23 pedestrians, so a busy block always had
+                    // one in reach. ~1-in-64 keeps them a presence, not a crowd.
+                    if ((city.next() % 64) == 0) w.thug = true;
                     w.p = q + Y * .105f;
                     auto seg = ny.walks[s.line];
                     w.from = seg.first;
@@ -775,7 +777,12 @@ void Street::pedestrians() {
                 w.waypoint = w.to;
                 w.planTime = 0;
             } else if (w.thugCool <= 0 && !playerCyclist && gap < 9.f && w.fall <= 0.f && !w.aggro) {
-                w.aggro = 6.f;  // dismounted: square up and fight
+                // Square up — but only after a breather since the last grab.
+                // Setting thugCool when the grab lands (in Game) stops a
+                // knocked-off rider being re-engaged the instant they stand:
+                // that instant re-aggro + instant swing was the stunlock (#33).
+                w.aggro = 6.f;
+                w.delay = 1.1f;  // wind-up before the first punch
             }
         }
         bool shocked = w.startle > 0, flee = w.escapeTime > 0;
